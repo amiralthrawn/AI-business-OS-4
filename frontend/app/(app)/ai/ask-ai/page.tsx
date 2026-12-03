@@ -7,6 +7,7 @@ import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import ErrorBanner from "@/components/ui/ErrorBanner";
 import PageHeader from "@/components/ui/PageHeader";
+import HistoryView from "@/components/v4/HistoryView";
 import { askAI } from "@/lib/api";
 import { CAPABILITY_LABEL_FR } from "@/lib/labels";
 import type { AskAIResponse } from "@/lib/types";
@@ -38,7 +39,7 @@ export default function AskAIPage() {
 
   return (
     <main className="mx-auto max-w-2xl space-y-7 p-4 sm:p-8 md:p-12">
-      <PageHeader title="Demander à l'IA" description="Une question, répondue à partir de vraies données métier par un agent spécialisé. Pas de mémoire, pas d'historique." />
+      <PageHeader title="Demander à l'IA" description="Une question, répondue à partir de vraies données métier par un agent spécialisé. Plus bas, interrogez l'historique de vos ventes et achats." />
 
       <form
         onSubmit={(e) => {
@@ -118,6 +119,14 @@ export default function AskAIPage() {
           )}
         </div>
       )}
+
+      <section className="space-y-3 border-t border-border pt-7">
+        <div>
+          <h2 className="text-[16px] font-semibold text-text">Questions sur votre historique</h2>
+          <p className="mt-1 text-[12.5px] text-text-soft">Ce que vous avez vendu, acheté, à qui et quand. L&apos;export complet de vos données est dans Comptabilité, onglet Exports.</p>
+        </div>
+        <HistoryView />
+      </section>
     </main>
   );
 }

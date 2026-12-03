@@ -25,11 +25,12 @@ const GROUPS: { title: string; tiles: Tile[] }[] = [
     tiles: [{ href: "/data/products", label: "Produits et stock", hint: "Références, prix, marges", permission: "view:catalog", words: "produit article stock prix marge référence" }],
   },
   {
-    title: "Finance & trésorerie",
+    title: "Comptabilité & trésorerie",
     tiles: [
-      { href: "/business/finance", label: "Finance", hint: "Résultats, marges, évolution", permission: "view:finance", words: "marge résultat coûts comptabilité" },
-      { href: "/data/transactions", label: "Transactions", hint: "Toutes les écritures", permission: "view:finance", words: "transaction écriture paiement" },
-      { href: "/direction", label: "Trésorerie & direction", hint: "Trésorerie, actionnariat", permission: "view:treasury|view:ownership", words: "trésorerie cash banque actionnaire" },
+      { href: "/comptabilite", label: "Comptabilité", hint: "Journaux, balance, TVA, exports", permission: "view:finance", words: "comptabilité journal balance tva fec export grand livre" },
+      { href: "/comptabilite?tab=synthese", label: "Finance", hint: "Résultats, marges, évolution", permission: "view:finance", words: "marge résultat coûts comptabilité" },
+      { href: "/comptabilite?tab=transactions", label: "Transactions", hint: "Toutes les écritures", permission: "view:finance", words: "transaction écriture paiement" },
+      { href: "/comptabilite?tab=banque", label: "Trésorerie & direction", hint: "Trésorerie, actionnariat", permission: "view:treasury|view:ownership", words: "trésorerie cash banque actionnaire" },
     ],
   },
   {

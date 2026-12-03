@@ -39,6 +39,7 @@ from app.core.entities import (
     PROCUREMENT_KINDS,
     Product,
     ProductSupplier,
+    StockPosition,
     SALES_KINDS,
     Supplier,
     SupplierBrand,
@@ -171,24 +172,30 @@ def suppliers_sheet(session: Session, company_id) -> list[dict]:
 
 
 def listing_sheet(session: Session, company_id) -> list[dict]:
+    # Everything read in four queries (offers, stock, suppliers, products):
+    # the listing must open fast with thousands of products.
+    offers: dict = defaultdict(list)
+    for ps in session.query(ProductSupplier).filter_by(company_id=company_id).all():
+        offers[ps.product_id].append(ps)
+    stock: dict = defaultdict(lambda: {"physical": 0.0, "supplier": 0.0})
+    for pos in session.query(StockPosition).filter_by(company_id=company_id).all():
+        if pos.kind.value in ("physical", "supplier"):
+            stock[pos.product_id][pos.kind.value] += pos.quantity
+    suppliers = {s.id: s for s in session.query(Supplier).filter_by(company_id=company_id).all()}
     rows = []
     for p in session.query(Product).filter_by(company_id=company_id).order_by(Product.brand, Product.name).all():
-        cost = best_cost(session, p)
-        stock = stock_of(session, p.id)
-        terms = session.query(ProductSupplier).filter_by(product_id=p.id).all()
-        refs = []
-        for t in terms:
-            if t.supplier_reference:
-                s = session.get(Supplier, t.supplier_id)
-                refs.append(f"{s.name if s else '?'} : {t.supplier_reference}")
+        terms = offers.get(p.id, [])
+        cost = best_cost(session, p, terms, suppliers)
+        st = stock[p.id]
+        refs = [f"{suppliers[t.supplier_id].name if t.supplier_id in suppliers else '?'} : {t.supplier_reference}" for t in terms if t.supplier_reference]
         filled = [p.sku, p.description, p.brand, p.manufacturer_reference, p.sale_price, cost.unit_cost, p.category]
         margin = round((p.sale_price - cost.unit_cost) / p.sale_price, 4) if p.sale_price and cost.unit_cost is not None else None
         rows.append({
             "id": str(p.id), "name": p.name, "sku": p.sku, "brand": p.brand, "manufacturer_reference": p.manufacturer_reference,
             "category": p.category, "supplier_refs": " · ".join(refs), "suppliers": len(terms), "best_cost": cost.unit_cost,
             "cost_supplier": cost.supplier_name, "cost_stale": cost.stale, "sale_price": p.sale_price, "margin": margin,
-            "stock_own": stock["physical"], "stock_suppliers": stock["supplier"],
-            "stock_value": round(stock["physical"] * cost.unit_cost, 2) if cost.unit_cost is not None else None,
+            "stock_own": st["physical"], "stock_suppliers": st["supplier"],
+            "stock_value": round(st["physical"] * cost.unit_cost, 2) if cost.unit_cost is not None else None,
             "online": bool(p.published_online), "completeness": round(sum(1 for f in filled if f not in (None, "")) / len(filled), 2),
         })  # fmt: skip
     return rows
@@ -344,10 +351,48 @@ def overview(session: Session, company_id) -> dict:
             "suppliers": session.query(Supplier).filter_by(company_id=company_id).count(),
         },  # fmt: skip
         "flows": {"sales": flow_sales, "purchases": flow_purchases},
+        "todo": _todo(session, company_id, docs, now),
         "customer_requests": pending_requests,
         "channels": inbox.channels(session, company_id),
         "drafts_to_validate": session.query(Communication).filter_by(company_id=company_id, status="draft").count(),
     }
+
+
+def _todo(session: Session, company_id, docs: list[CommercialDocument], now: datetime) -> dict:
+    """What the overview shows first: quotes waiting for an answer, unpaid
+    invoices, follow-ups due and the latest movements (documents and
+    imported transactions)."""
+
+    from app.core.entities import Transaction, TransactionType
+
+    def short(d: CommercialDocument, **extra) -> dict:
+        return {"id": str(d.id), "number": d.number, "type": kind_label(d.kind), "status_label": status_label(d.kind, d.status), "party": _party_name(session, d), "title": d.title, "total_ht": doc_total(d), "date": d.issued_at or d.created_at, **extra}
+
+    quotes = sorted((d for d in docs if d.kind == K.CUSTOMER_QUOTE and d.status in {"draft", "sent"}), key=lambda d: doc_total(d) or 0, reverse=True)
+    invoices = []
+    for d in docs:
+        if d.kind == K.CUSTOMER_INVOICE and d.status in {"issued", "partially_paid", "overdue"}:
+            remaining = _remaining(session, d)
+            if remaining:
+                late = d.due_at is not None and _aware(d.due_at) < now
+                invoices.append(short(d, remaining=remaining, due_at=d.due_at, late_days=(now - _aware(d.due_at)).days if late else 0))
+    invoices.sort(key=lambda r: (-r["late_days"], -(r["remaining"] or 0)))
+    follow = sorted((d for d in docs if d.follow_up_at is not None and _aware(d.follow_up_at) <= now and d.status in {"requested", "sent"}), key=lambda d: _aware(d.follow_up_at))
+    recent = [
+        {"kind": "document", "id": str(d.id), "label": f"{kind_label(d.kind)} {d.number}", "party": _party_name(session, d), "amount": doc_total(d), "date": d.updated_at or d.created_at, "href": f"/documents/{d.id}"}
+        for d in sorted(docs, key=lambda d: _aware(d.updated_at or d.created_at), reverse=True)[:5]
+    ]
+    labels = {TransactionType.SALES_ORDER: "Vente", TransactionType.PURCHASE_ORDER: "Achat", TransactionType.INVOICE: "Facture"}
+    for t in session.query(Transaction).filter_by(company_id=company_id).order_by(Transaction.occurred_at.desc()).limit(5).all():
+        party = (t.customer.name if t.customer else None) or (t.supplier.name if t.supplier else None)
+        recent.append({"kind": "transaction", "id": str(t.id), "label": labels.get(t.type, "Transaction") + " importée", "party": party, "amount": t.amount, "date": t.occurred_at, "href": "/comptabilite?tab=transactions"})
+    recent.sort(key=lambda r: _aware(r["date"]), reverse=True)
+    return {
+        "quotes": [short(d, age_days=(now - _aware(d.issued_at or d.created_at)).days) for d in quotes[:5]], "quotes_count": len(quotes),
+        "unpaid": invoices[:5], "unpaid_count": len(invoices), "unpaid_amount": round(sum(r["remaining"] or 0 for r in invoices), 2),
+        "follow_ups": [short(d, follow_up_at=d.follow_up_at) for d in follow[:5]], "follow_ups_count": len(follow),
+        "recent": recent[:5],
+    }  # fmt: skip
 
 
 # --- Export & history -------------------------------------------------------------

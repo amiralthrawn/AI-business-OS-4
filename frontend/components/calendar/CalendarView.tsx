@@ -36,7 +36,7 @@ function href(e: CalendarItem): string | null {
   if (e.entity_type === "opportunity") return `/intelligence/opportunities/${e.entity_id}`;
   if (e.entity_type === "commercial_document") return `/documents/${e.entity_id}`;
   if (e.entity_type === "task") return "/actions/tasks";
-  if (e.entity_type === "transaction") return "/data/transactions";
+  if (e.entity_type === "transaction") return "/comptabilite?tab=transactions";
   return null;
 }
 

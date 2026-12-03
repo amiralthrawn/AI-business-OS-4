@@ -119,6 +119,11 @@ def test_sheets_overview_export_history(db_session, demo):
     assert any(r["supplier_refs"] for r in listing)
     ov = ws.overview(db_session, demo.id)
     assert ov["kpis"]["pending_price_requests"] >= 1
+    todo = ov["todo"]
+    assert set(todo) >= {"quotes", "unpaid", "follow_ups", "recent"}
+    assert len(todo["recent"]) <= 5 and todo["quotes_count"] >= len(todo["quotes"])
+    assert all(q["number"] and q["age_days"] >= 0 for q in todo["quotes"])
+    assert [u["late_days"] for u in todo["unpaid"]] == sorted((u["late_days"] for u in todo["unpaid"]), reverse=True)
     data = ws.export_zip(db_session, demo)
     names = zipfile.ZipFile(io.BytesIO(data)).namelist()
     assert "FEC.txt" in names and "clients.csv" in names

@@ -40,6 +40,14 @@ export type Overview = {
   customer_requests: CustomerRequest[];
   channels: Channels;
   drafts_to_validate: number;
+  todo?: OverviewTodo;
+};
+export type TodoDoc = { id: string; number: string; type: string; status_label: string; party: string | null; title: string | null; total_ht: number | null; date: string | null };
+export type OverviewTodo = {
+  quotes: (TodoDoc & { age_days: number })[]; quotes_count: number;
+  unpaid: (TodoDoc & { remaining: number; due_at: string | null; late_days: number })[]; unpaid_count: number; unpaid_amount: number;
+  follow_ups: (TodoDoc & { follow_up_at: string })[]; follow_ups_count: number;
+  recent: { kind: "document" | "transaction"; id: string; label: string; party: string | null; amount: number | null; date: string; href: string }[];
 };
 export type Row = Record<string, string | number | boolean | null>;
 
