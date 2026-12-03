@@ -4,6 +4,8 @@ import BriefingCard from "@/components/home/BriefingCard";
 import AgentFeed from "@/components/home/AgentFeed";
 import SiteIntegration from "@/components/communications/SiteIntegration";
 import ServiceConnections from "@/components/configuration/ServiceConnections";
+import ChannelsNotice from "@/components/v4/ChannelsNotice";
+import PendingRequests from "@/components/v4/PendingRequests";
 import ActivityPanel from "@/components/home/ActivityPanel";
 import LivePulse from "@/components/home/LivePulse";
 import BrowserNotice from "@/components/home/BrowserNotice";
@@ -91,6 +93,9 @@ export default async function CommandCenterPage({ searchParams }: { searchParams
               ...(can(me?.permissions, "action:ask_ai") ? [{ id: "ask", label: "Une question" }] : []),
             ]}
           />
+
+          <PendingRequests limit={3} />
+          <ChannelsNotice />
 
           <section id="todo" className="scroll-mt-16">{agents && <AgentFeed proposals={agents.proposals} />}</section>
 

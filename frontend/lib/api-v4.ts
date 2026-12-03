@@ -34,9 +34,11 @@ export type Overview = {
   kpis: {
     sales_30d: number; sales_12m: number; purchases_12m: number; open_quotes_amount: number; receivables_ttc: number; payables_ttc: number;
     vat_due: number; stock_value: number; products: number; products_online: number; incomplete_products: number; late_follow_ups: number;
-    pending_price_requests: number; customers: number; suppliers: number;
+    pending_price_requests: number; customers: number; suppliers: number; pending_customer_requests: number;
   };
   flows: { sales: FlowStep[]; purchases: FlowStep[] };
+  customer_requests: CustomerRequest[];
+  channels: Channels;
   drafts_to_validate: number;
 };
 export type Row = Record<string, string | number | boolean | null>;
@@ -57,8 +59,18 @@ export type Proposal = {
   unit_cost: number | null; cost_basis: string; cost_label: string; cost_supplier: string | null; margin: number; suggested_price: number | null;
   stock: { physical: number; supplier: number; potential: number; suppliers: { supplier_id: string; name: string; quantity: number }[] };
   distributors: Distributor[]; needs_price_request: boolean; reasons: string[];
+  source: { communication_id: string; label: string; quote: string | null } | null;
 };
-export type Analysis = { reader: string; items: Proposal[]; total_ht: number; cost_total: number; brands: string[]; summary: string };
+export type Analysis = { reader: string; items: Proposal[]; total_ht: number; cost_total: number; brands: string[]; summary: string; sources?: { communication_id: string; label: string }[] };
+
+export type CustomerRequest = {
+  id: string; channel: string; channel_label: string; occurred_at: string; from_name: string; from_address: string | null; subject: string | null;
+  excerpt: string; body: string | null; customer: { id: string; name: string } | null; source_label: string; age_hours: number;
+  treated: DocRef | null; noted_by_hand: boolean;
+};
+export type Channel = { key: string; label: string; connected: boolean; account?: string | null; why: string; how: string; href: string };
+export type Channels = { channels: Channel[]; missing: number; all_connected: boolean; noted_by_hand: boolean };
+export type Recommendation = { step: "client" | "lignes" | "prix" | "envoi"; level: "info" | "success" | "warning" | "danger"; text: string; line: number | null };
 export type DocRef = { id: string; number: string; kind: string; status: string };
 export type AgentRun = { id: string; kind: string; status: string; steps: { label: string; status: string; detail: string | null; at: string }[]; result: Record<string, unknown> };
 export type CreatedQuote = { request: DocRef; quote: DocRef; purchase_request: DocRef | null; run: AgentRun | null };
@@ -95,6 +107,16 @@ export const askHistory = (question: string) => v4<HistoryAnswer>("/workspace/hi
 export const loadDemo = () => v4<{ skipped: boolean }>("/trade/demo/load", "POST");
 export const analyzeRequest = (text: string) => v4<Analysis>("/trade/quote-assistant/analyze", "POST", { text });
 export const createAssistedQuote = (payload: unknown) => v4<CreatedQuote>("/trade/quote-assistant/create", "POST", payload);
+export const getCustomerRequests = (customerId?: string, includeTreated = false) =>
+  v4<CustomerRequest[]>(`/trade/inbox?${new URLSearchParams({ ...(customerId ? { customer_id: customerId } : {}), include_treated: String(includeTreated) })}`);
+export const getChannels = () => v4<Channels>("/trade/inbox/channels");
+export const noteCustomerRequest = (payload: { customer_id: string; channel: string; body: string; from_name?: string | null }) => v4<CustomerRequest>("/trade/inbox", "POST", payload);
+export const dismissCustomerRequest = (id: string) => apiFetch(`${API_URL}/trade/inbox/${id}/dismiss`, { method: "POST" });
+export const analyzeMessages = (ids: string[]) => v4<Analysis>("/trade/quote-assistant/analyze-messages", "POST", { communication_ids: ids });
+export const recommendQuote = (payload: { customer_id: string | null; lines: { product_id: string | null; description: string; quantity: number; unit_price: number | null }[]; source_communication_ids: string[] }) =>
+  v4<Recommendation[]>("/trade/quote-assistant/recommend", "POST", payload);
+export const searchQuoteProducts = (q: string) => v4<(ProductBrief & { sale_price: number | null })[]>(`/trade/quote-assistant/products?q=${encodeURIComponent(q)}`);
+export const lineProposal = (payload: { product_id?: string | null; description?: string | null; quantity: number }) => v4<Proposal>("/trade/quote-assistant/line", "POST", payload);
 export const runFollowUps = () => v4<{ supplier_follow_ups: number; customer_follow_ups: number; sourced: number }>("/trade/follow-ups/run", "POST");
 export const getComparison = (prId: string) => v4<Comparison>(`/trade/purchase-requests/${prId}/comparison`);
 export const launchPriceRequests = (prId: string) => v4<AgentRun>(`/trade/purchase-requests/${prId}/price-requests`, "POST");

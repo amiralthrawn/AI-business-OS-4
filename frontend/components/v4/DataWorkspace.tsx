@@ -6,6 +6,8 @@ import DataHub from "@/components/data/DataHub";
 import Sheet, { type Col } from "@/components/v4/Sheet";
 import AccountingView from "@/components/v4/AccountingView";
 import HistoryView from "@/components/v4/HistoryView";
+import ChannelsNotice from "@/components/v4/ChannelsNotice";
+import PendingRequests from "@/components/v4/PendingRequests";
 import { type Overview, type Row, getOverview, getSheet, loadDemo, runFollowUps } from "@/lib/api-v4";
 import { can } from "@/lib/objects";
 
@@ -161,7 +163,7 @@ export default function DataWorkspace({ permissions, initialTab }: { permissions
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
         <Link href="/data/devis-assiste" className="rounded-xl bg-text px-4 py-2.5 text-[13.5px] font-semibold text-surface hover:bg-text/90">
-          + Devis assisté par l&apos;IA
+          + Nouveau devis
         </Link>
         <button
           disabled={busy !== null}
@@ -196,6 +198,8 @@ export default function DataWorkspace({ permissions, initialTab }: { permissions
 
       {tab === "overview" && (
         <div className="space-y-5">
+          {overview && <PendingRequests items={overview.customer_requests} />}
+          {overview && !empty && <ChannelsNotice />}
           {empty && (
             <div className="rounded-2xl border border-dashed border-accent/40 bg-accent-soft p-6">
               <p className="text-[15px] font-semibold text-text">Votre base est encore vide.</p>
@@ -217,7 +221,8 @@ export default function DataWorkspace({ permissions, initialTab }: { permissions
               <Kpi label="Achats 12 mois (HT)" value={money(k.purchases_12m)} />
               <Kpi label="TVA à reverser" value={money(k.vat_due)} hint="Collectée − déductible" />
               <Kpi label="Valeur du stock" value={money(k.stock_value)} hint={`${k.products} produits, ${k.products_online} en ligne`} />
-              <Kpi label="Demandes de prix en attente" value={String(k.pending_price_requests)} hint={`${k.late_follow_ups} relance(s) en retard`} tone={k.late_follow_ups > 0 ? "warning" : undefined} />
+              <Kpi label="Demandes clients sans devis" value={String(k.pending_customer_requests)} hint="Lues dans les e-mails, appels et messages" tone={k.pending_customer_requests > 0 ? "warning" : undefined} />
+              <Kpi label="Demandes de prix fournisseurs en attente" value={String(k.pending_price_requests)} hint={`${k.late_follow_ups} relance(s) en retard`} tone={k.late_follow_ups > 0 ? "warning" : undefined} />
             </div>
           )}
           {overview && (

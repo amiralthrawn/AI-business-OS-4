@@ -2,6 +2,7 @@
 sheets, supplier stock lists and the public online shop."""
 
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -9,12 +10,12 @@ from sqlalchemy.orm import Session
 
 from app.access.deps import CurrentUser, get_current_user, require
 from app.access.policy import VIEW_CATALOG, VIEW_PROCUREMENT, VIEW_SALES, WRITE_CATALOG, WRITE_PROCUREMENT, WRITE_SALES
-from app.core.entities import AIRun, CommercialDocument, Company, Customer, DocumentKind, Product, SourcingLead, Supplier
+from app.core.entities import AIRun, CommercialDocument, Communication, Company, Customer, DocumentKind, Product, SourcingLead, Supplier
 from app.core.events.bus import EventBus
 from app.core.tenancy import current_company
 from app.database import get_db
 from app.dependencies import get_event_bus
-from app.trade import service
+from app.trade import inbox, service
 
 router = APIRouter(prefix="/trade", tags=["trade"])
 public_router = APIRouter(prefix="/public", tags=["public"])
@@ -77,6 +78,8 @@ class CreateQuoteIn(BaseModel):
     launch_price_requests: bool = True
     validity_days: int = Field(default=30, ge=1, le=365)
     items: list[QuoteItemIn]
+    source_communication_ids: list[uuid.UUID] = []
+    assisted: bool = True
 
 
 @router.post("/quote-assistant/create")
@@ -95,15 +98,117 @@ def create_quote(
                 raise HTTPException(status_code=404, detail="Produit introuvable")
     from app.transactions.service import DocumentError
 
+    for comm_id in payload.source_communication_ids:
+        comm = db.get(Communication, comm_id)
+        if comm is None or comm.company_id != company.id:
+            raise HTTPException(status_code=404, detail="Message introuvable")
     try:
         result = service.create_quote(
             db, event_bus, company, items=[service.QuoteItem(**i.model_dump()) for i in payload.items], customer_id=payload.customer_id,
             new_customer_name=payload.new_customer_name, request_text=payload.request_text, launch_price_requests=payload.launch_price_requests,
             owner_user_id=_owner(user), validity_days=payload.validity_days,
+            source_communication_ids=payload.source_communication_ids, assisted=payload.assisted,
         )  # fmt: skip
     except (service.TradeError, DocumentError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"request": doc_ref(result["request"]), "quote": doc_ref(result["quote"]), "purchase_request": doc_ref(result["purchase_request"]), "run": run_out(result["run"])}
+
+
+# --- Customer requests received (mail, phone, messages) -------------------------------
+
+
+@router.get("/inbox")
+def customer_requests(
+    customer_id: uuid.UUID | None = None, include_treated: bool = False, db: Session = Depends(get_db),
+    company: Company = Depends(current_company), _: CurrentUser = Depends(require(VIEW_SALES)),
+) -> list[dict]:  # fmt: skip
+    return inbox.customer_requests(db, company.id, customer_id=customer_id, include_treated=include_treated)
+
+
+@router.get("/inbox/channels")
+def inbox_channels(db: Session = Depends(get_db), company: Company = Depends(current_company), _: CurrentUser = Depends(get_current_user)) -> dict:
+    return inbox.channels(db, company.id)
+
+
+class NoteRequestIn(BaseModel):
+    customer_id: uuid.UUID
+    channel: str = Field(pattern="^(phone|sms|whatsapp|email|visit|message)$")
+    body: str = Field(min_length=1, max_length=8000)
+    from_name: str | None = Field(default=None, max_length=255)
+    occurred_at: datetime | None = None
+
+
+@router.post("/inbox")
+def note_request(payload: NoteRequestIn, db: Session = Depends(get_db), company: Company = Depends(current_company), _: CurrentUser = Depends(require(WRITE_SALES))) -> dict:
+    comm = _guard(lambda: inbox.record_request(db, company.id, customer_id=payload.customer_id, channel=payload.channel, body=payload.body, from_name=payload.from_name, occurred_at=payload.occurred_at))
+    customer, contact = inbox.customer_of(db, comm)
+    return inbox.request_out(db, comm, customer, contact, None)
+
+
+@router.post("/inbox/{comm_id}/dismiss", status_code=204)
+def dismiss_request(comm_id: uuid.UUID, db: Session = Depends(get_db), company: Company = Depends(current_company), _: CurrentUser = Depends(require(WRITE_SALES))) -> None:
+    _guard(lambda: inbox.dismiss(db, company.id, comm_id))
+
+
+class AnalyzeMessagesIn(BaseModel):
+    communication_ids: list[uuid.UUID] = Field(min_length=1, max_length=10)
+
+
+@router.post("/quote-assistant/analyze-messages")
+def analyze_messages(payload: AnalyzeMessagesIn, db: Session = Depends(get_db), company: Company = Depends(current_company), _: CurrentUser = Depends(require(VIEW_SALES))) -> dict:
+    return _guard(lambda: inbox.analyze_communications(db, company.id, payload.communication_ids))
+
+
+class LineIn(BaseModel):
+    product_id: uuid.UUID | None = None
+    description: str | None = None
+    quantity: float = Field(default=1, ge=0)
+    unit_price: float | None = None
+
+
+class RecommendIn(BaseModel):
+    customer_id: uuid.UUID | None = None
+    lines: list[LineIn] = []
+    source_communication_ids: list[uuid.UUID] = []
+
+
+@router.post("/quote-assistant/recommend")
+def recommend(payload: RecommendIn, db: Session = Depends(get_db), company: Company = Depends(current_company), _: CurrentUser = Depends(require(VIEW_SALES))) -> list[dict]:
+    if payload.customer_id is not None:
+        customer = db.get(Customer, payload.customer_id)
+        if customer is None or customer.company_id != company.id:
+            raise HTTPException(status_code=404, detail="Client introuvable")
+    return inbox.recommend(db, company.id, customer_id=payload.customer_id, lines=[ln.model_dump() for ln in payload.lines], source_ids=payload.source_communication_ids)
+
+
+@router.get("/quote-assistant/products")
+def search_products(q: str = "", db: Session = Depends(get_db), company: Company = Depends(current_company), _: CurrentUser = Depends(require(VIEW_SALES))) -> list[dict]:
+    if q.strip():
+        found = [p for p, _s in service.match_products(db, company.id, q, limit=8)]
+        if not found:
+            like = f"%{q.strip()}%"
+            found = db.query(Product).filter(Product.company_id == company.id, (Product.name.ilike(like)) | (Product.sku.ilike(like)) | (Product.manufacturer_reference.ilike(like))).limit(8).all()
+    else:
+        found = db.query(Product).filter_by(company_id=company.id).order_by(Product.name).limit(12).all()
+    return [service._product_brief(db, p) | {"sale_price": p.sale_price} for p in found]
+
+
+class ProposalIn(BaseModel):
+    product_id: uuid.UUID | None = None
+    description: str | None = None
+    quantity: float = Field(default=1, gt=0)
+
+
+@router.post("/quote-assistant/line")
+def line_proposal(payload: ProposalIn, db: Session = Depends(get_db), company: Company = Depends(current_company), _: CurrentUser = Depends(require(VIEW_SALES))) -> dict:
+    """A manual line, completed with what the base knows (cost, suggested price, stock, distributors)."""
+
+    product = _product(db, company, payload.product_id) if payload.product_id else None
+    if product is None and not (payload.description or "").strip():
+        raise HTTPException(status_code=400, detail="Choisissez un produit ou écrivez sa désignation")
+    query = product.name if product else payload.description.strip()
+    brand = None if product else service.detect_brand(db, company.id, query)
+    return service.proposal_for(db, company.id, query, payload.quantity, product=product, brand=brand)
 
 
 @router.post("/quotes/{quote_id}/apply-best-offers")
