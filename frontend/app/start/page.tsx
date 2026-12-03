@@ -41,7 +41,11 @@ export default function StartPage() {
             <div className="mx-auto mt-6 h-1.5 w-40 overflow-hidden rounded-full bg-surface-sunken">
               <div className="h-full w-1/2 animate-pulse rounded-full bg-accent" />
             </div>
-            <Link href="/login" className="mt-6 inline-block text-[12.5px] text-text-faint hover:underline">J&apos;ai déjà un compte</Link>
+            <p className="mt-6 text-[12.5px] text-text-faint">
+              <Link href="/login" className="hover:underline">J&apos;ai déjà un compte</Link>
+              {" · "}
+              <Link href="/signup" className="hover:underline">Créer un compte</Link>
+            </p>
           </>
         )}
       </div>

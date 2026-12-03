@@ -30,10 +30,10 @@ services:
         generateValue: true
       - key: AUTH_MODE
         value: required
-      - key: ALLOWED_LOGIN_EMAILS  # only these accounts can sign in ("*" = everyone)
-        value: enzo.lusapro@gmail.com,enzo92k@gmail.com
-      - key: SIGNUP_ENABLED
-        value: "false"
+      - key: ALLOWED_LOGIN_EMAILS  # "*" = everyone; a list of emails reserves the app to those accounts
+        value: "*"
+      - key: SIGNUP_ENABLED  # V4: account creation open ("false" closes it)
+        value: "true"
       - key: OPEN_ACCESS  # V4: anyone can enter without an account and lands in the configuration ("false" to close)
         value: "true"
       - key: AGENTS_SCHEDULER

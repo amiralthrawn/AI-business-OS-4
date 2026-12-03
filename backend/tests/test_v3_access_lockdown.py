@@ -29,15 +29,19 @@ def _lock(monkeypatch, signup=False):
     monkeypatch.setattr(get_settings(), "signup_enabled", signup)
 
 
-def test_defaults_close_sign_up_and_list_only_the_two_owner_accounts(monkeypatch):
+def test_defaults_open_sign_up_to_everyone(monkeypatch):
+    # V4 (2026-12-03): account creation is open again by default.
     monkeypatch.delenv("SIGNUP_ENABLED", raising=False)
     monkeypatch.delenv("ALLOWED_LOGIN_EMAILS", raising=False)
     defaults = Settings(_env_file=None)
-    assert defaults.signup_enabled is False
-    assert defaults.login_allowed("enzo.lusapro@gmail.com")
-    assert defaults.login_allowed(" ENZO92K@gmail.com ")
-    assert not defaults.login_allowed("someone@else.example")
-    assert not defaults.login_allowed(None)
+    assert defaults.signup_enabled is True
+    assert defaults.login_allowed("someone@else.example")
+
+
+def test_owner_list_still_reserves_access(monkeypatch):
+    locked = Settings(_env_file=None, allowed_login_emails="enzo.lusapro@gmail.com,enzo92k@gmail.com")
+    assert locked.login_allowed(" ENZO92K@gmail.com ")
+    assert not locked.login_allowed("someone@else.example")
 
 
 def test_sign_up_is_closed(client, monkeypatch):

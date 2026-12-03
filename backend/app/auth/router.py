@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.security import (
@@ -22,6 +23,7 @@ from app.auth.security import (
     normalize_email,
     verify_password,
 )
+from app.access.deps import CurrentUser, get_current_user
 from app.config import get_settings
 from app.core.entities import BusinessContext, Company, Role, UserProfile
 from app.core.i18n import tx
@@ -165,6 +167,43 @@ def guest(db: Session = Depends(get_db)) -> SessionRead:
         name=director.name,
         role=director.role,
     )
+
+
+class ClaimRequest(BaseModel):
+    company_name: str | None = Field(default=None, max_length=255)
+    name: str = Field(min_length=1, max_length=255)
+    email: str = Field(min_length=3, max_length=255)
+    password: str
+
+
+@router.post("/claim", response_model=SessionRead)
+def claim(payload: ClaimRequest, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)) -> SessionRead:
+    """V4: turns the open-access space the visitor is using into a real
+    account (email + password). Everything already configured is kept: the
+    company, its data and the visitor's director profile stay the same."""
+
+    from app.config import GUEST_EMAIL_DOMAIN
+
+    profile = db.get(UserProfile, user.profile.id) if user.profile else None
+    if profile is None or not (profile.email or "").endswith(GUEST_EMAIL_DOMAIN):
+        raise HTTPException(status_code=400, detail=tx("Ce compte a déjà une adresse e-mail.", "This account already has an email."))
+    if not get_settings().signup_enabled:
+        raise HTTPException(status_code=403, detail=tx("La création de compte est fermée.", "Sign-up is closed."))
+    email = _valid_email(normalize_email(payload.email))
+    if not get_settings().login_allowed(email):
+        raise _not_allowed()
+    _check_password(payload.password)
+    users = UserProfile.__table__
+    # Checked on the table itself: the session is scoped to the visitor's own
+    # company and would not see an account of another company.
+    if db.execute(select(users.c.id).where(users.c.email == email, users.c.id != profile.id)).first() is not None:
+        raise HTTPException(status_code=409, detail=tx("Un compte existe déjà avec cette adresse.", "An account already exists with this email."))
+    profile.email, profile.name, profile.password_hash = email, payload.name.strip(), hash_password(payload.password)
+    company = db.get(Company, profile.company_id)
+    if company is not None and (payload.company_name or "").strip():
+        company.name = payload.company_name.strip()
+    db.flush()
+    return _session_for(profile, db)
 
 
 @router.get("/mode")

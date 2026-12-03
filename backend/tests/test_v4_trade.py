@@ -170,3 +170,29 @@ def test_quote_assistant_ignores_greetings_and_keeps_catalog_price(db_session, d
     items = trade.analyze_request(db_session, demo.id, text, use_llm=False)["items"]
     assert len(items) == 1
     assert items[0]["suggested_price"] == 13.90
+
+
+def test_guest_space_becomes_a_real_account_and_keeps_its_data(session_factory, monkeypatch):
+    from app.config import get_settings
+    from tests.v2_support import api_client
+
+    monkeypatch.setattr(get_settings(), "auth_mode", "required")
+    monkeypatch.setattr(get_settings(), "signup_enabled", True)
+    monkeypatch.setattr(get_settings(), "allowed_login_emails", "*")
+    with api_client(session_factory) as client:
+        other = client.post("/auth/guest").json()
+        taken = client.post("/auth/claim", headers={"Authorization": f"Bearer {other['access_token']}"}, json={"name": "A", "email": "pris@example.com", "password": "motdepasse-solide"})
+        assert taken.status_code == 200
+        guest = client.post("/auth/guest").json()
+        h = {"Authorization": f"Bearer {guest['access_token']}"}
+        client.post("/trade/demo/load", headers=h)
+        assert client.post("/auth/claim", headers=h, json={"name": "B", "email": "pris@example.com", "password": "motdepasse-solide"}).status_code == 409
+        claimed = client.post("/auth/claim", headers=h, json={"company_name": "Négoce Lusa", "name": "Enzo", "email": "enzo@example.com", "password": "motdepasse-solide"})
+        assert claimed.status_code == 200, claimed.text
+        assert claimed.json()["company_id"] == guest["company_id"]
+        login = client.post("/auth/login", json={"email": "enzo@example.com", "password": "motdepasse-solide"}).json()
+        h2 = {"Authorization": f"Bearer {login['access_token']}"}
+        assert len(client.get("/workspace/sheets/customers", headers=h2).json()) == 5
+        assert client.post("/auth/claim", headers=h2, json={"name": "X", "email": "x@example.com", "password": "motdepasse-solide"}).status_code == 400
+        # A brand-new account from the sign-up page works too.
+        assert client.post("/auth/signup", json={"company_name": "Autre", "name": "Léa", "email": "lea@example.com", "password": "motdepasse-solide"}).status_code == 201
