@@ -48,7 +48,7 @@ export default function OrderMargins({ rows }: { rows: OrderMarginRow[] }) {
         </Card>
       )}
       <p className="mt-2 text-[12px] text-text-faint">
-        Écritures comptables détaillées : <Link href="/data/transactions" className="text-accent-strong hover:underline">journal des transactions</Link> — chaque écriture issue d&rsquo;un document renvoie vers lui.
+        Écritures comptables détaillées : <Link href="/comptabilite?tab=transactions" className="text-accent-strong hover:underline">journal des transactions</Link> — chaque écriture issue d&rsquo;un document renvoie vers lui.
       </p>
     </section>
   );

@@ -30,9 +30,11 @@ import json
 import re
 import unicodedata
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.agents import perplexity
@@ -168,13 +170,39 @@ def set_supplier_brand(session: Session, supplier: Supplier, brand: str, *, offi
 # --- Products: matching, cost, stock ------------------------------------------------
 
 
-def _product_haystack(session: Session, product: Product) -> tuple[str, set[str]]:
+def _product_haystack(session: Session, product: Product, supplier_refs: list[str] | None = None) -> tuple[str, set[str]]:
     refs = {norm(r) for r in (product.sku, product.manufacturer_reference, product.ean) if r}
-    for (ref,) in session.query(ProductSupplier.supplier_reference).filter(ProductSupplier.product_id == product.id).all():
-        if ref:
-            refs.add(norm(ref))
+    if supplier_refs is None:
+        supplier_refs = [ref for (ref,) in session.query(ProductSupplier.supplier_reference).filter(ProductSupplier.product_id == product.id).all()]
+    refs.update(norm(ref) for ref in supplier_refs if ref)
     text = " ".join([product.name or "", product.brand or "", product.category or "", product.description or "", *refs])
     return norm(text), refs
+
+
+_CATALOG_KEY = "trade_catalog"
+
+
+@event.listens_for(Session, "after_flush")
+def _forget_catalog(session, _ctx) -> None:
+    session.info.pop(_CATALOG_KEY, None)
+
+
+def _catalog(session: Session, company_id: uuid.UUID) -> list[tuple[Product, str, set[str], set[str]]]:
+    """Every product with its searchable text, read in two queries and kept
+    for the session (a request) until something is written: matching a
+    request or a message against 2 000 products must not cost 2 000 queries."""
+
+    cache = session.info.setdefault(_CATALOG_KEY, {})
+    if company_id not in cache:
+        refs: dict = defaultdict(list)
+        for pid, ref in session.query(ProductSupplier.product_id, ProductSupplier.supplier_reference).filter(ProductSupplier.company_id == company_id).all():
+            refs[pid].append(ref)
+        rows = []
+        for product in session.query(Product).filter_by(company_id=company_id).all():
+            text, product_refs = _product_haystack(session, product, refs.get(product.id, []))
+            rows.append((product, text, product_refs, set(re.split(r"[^a-z0-9.\-/]+", text))))
+        cache[company_id] = rows
+    return cache[company_id]
 
 
 def match_products(session: Session, company_id: uuid.UUID, query: str, limit: int = 4) -> list[tuple[Product, float]]:
@@ -183,9 +211,7 @@ def match_products(session: Session, company_id: uuid.UUID, query: str, limit: i
         return []
     brand = detect_brand(session, company_id, query)
     scored: list[tuple[Product, float]] = []
-    for product in session.query(Product).filter_by(company_id=company_id).all():
-        text, refs = _product_haystack(session, product)
-        words = set(re.split(r"[^a-z0-9.\-/]+", text))
+    for product, text, refs, words in _catalog(session, company_id):
         score = 0.0
         for t in tokens:
             if t in refs:
@@ -215,13 +241,16 @@ class Cost:
     label: str
 
 
-def best_cost(session: Session, product: Product) -> Cost:
-    """The lowest purchase price we know for this product, with where it comes from."""
+def best_cost(session: Session, product: Product, offers: list[ProductSupplier] | None = None, suppliers: dict | None = None) -> Cost:
+    """The lowest purchase price we know for this product, with where it comes
+    from. `offers`/`suppliers` can be passed preloaded (spreadsheet views)."""
 
-    offers = [ps for ps in session.query(ProductSupplier).filter_by(product_id=product.id).all() if ps.unit_price is not None]
+    if offers is None:
+        offers = session.query(ProductSupplier).filter_by(product_id=product.id).all()
+    offers = [ps for ps in offers if ps.unit_price is not None]
     if offers:
         best = min(offers, key=lambda ps: ps.unit_price)
-        supplier = session.get(Supplier, best.supplier_id)
+        supplier = suppliers.get(best.supplier_id) if suppliers is not None else session.get(Supplier, best.supplier_id)
         confirmed = _aware(best.last_confirmed_at)
         stale = confirmed is None or (_now() - confirmed).days > STALE_PRICE_DAYS
         when = f", confirmé le {confirmed.strftime('%d/%m/%Y')}" if confirmed else ", date non confirmée"

@@ -14,13 +14,15 @@ import { type LabelKey, useLocale } from "@/lib/i18n";
 // the backend is still single-company.
 // `permission` may list alternatives ("a|b"): visible with any of them.
 type NavItem = { href: string; labelKey: LabelKey; permission: string; match: string[] };
-const DATA_MATCH = ["/data", "/business", "/communications", "/people", "/intelligence", "/actions", "/direction", "/documents"];
+const DATA_MATCH = ["/data", "/business", "/communications", "/people", "/intelligence", "/actions", "/documents"];
+const ACCOUNTING_MATCH = ["/comptabilite", "/business/finance", "/data/transactions", "/direction"];
 const GROUPS: { labelKey: LabelKey; items: NavItem[] }[] = [
   {
     labelKey: "nav.home",
     items: [
       { href: "/", labelKey: "nav.decisions", permission: "", match: ["/"] },
       { href: "/data", labelKey: "nav.data_group", permission: "", match: DATA_MATCH },
+      { href: "/comptabilite", labelKey: "nav.accounting", permission: "view:finance|view:treasury", match: ACCOUNTING_MATCH },
       { href: "/calendar", labelKey: "nav.calendar", permission: "", match: ["/calendar"] },
       { href: "/ai/ask-ai", labelKey: "nav.ask_ai", permission: "action:ask_ai", match: ["/ai"] },
       { href: "/agents", labelKey: "nav.agents", permission: "", match: ["/agents"] },

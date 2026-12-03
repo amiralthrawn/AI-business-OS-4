@@ -5,8 +5,8 @@ const LINKS: { href: string; label: string; permission: string }[] = [
   { href: "/data/customers", label: "Clients", permission: "view:sales" },
   { href: "/data/suppliers", label: "Fournisseurs", permission: "view:procurement" },
   { href: "/data/products", label: "Produits", permission: "view:catalog" },
-  { href: "/data/transactions", label: "Transactions", permission: "view:finance" },
-  { href: "/business/finance", label: "Finance détaillée", permission: "view:finance" },
+  { href: "/comptabilite?tab=transactions", label: "Transactions", permission: "view:finance" },
+  { href: "/comptabilite?tab=synthese", label: "Finance détaillée", permission: "view:finance" },
   { href: "/communications", label: "Communications", permission: "view:communications" },
   { href: "/actions/activity", label: "Journal d'activité", permission: "view:intelligence" },
 ];

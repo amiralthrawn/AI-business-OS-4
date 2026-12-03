@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
@@ -67,7 +67,18 @@ def _email(value: str | None) -> str | None:
     return m.group(0).lower() if m else None
 
 
-def customer_of(session: Session, comm: Communication) -> tuple[Customer | None, Contact | None]:
+def _index(session: Session, company_id: uuid.UUID) -> dict:
+    """Contacts and customers by e-mail, read once for a whole list of messages."""
+
+    contacts = session.query(Contact).filter_by(company_id=company_id).all()  # also fills the identity map
+    customers = session.query(Customer).filter_by(company_id=company_id).all()
+    return {
+        "contact_by_email": {c.email.lower(): c for c in contacts if c.email},
+        "customer_by_email": {c.email.lower(): c for c in customers if c.email},
+    }
+
+
+def customer_of(session: Session, comm: Communication, index: dict | None = None) -> tuple[Customer | None, Contact | None]:
     contact = session.get(Contact, comm.contact_id) if comm.contact_id else None
     customer_id = None
     if comm.related_entity_type == RelatedEntityType.CUSTOMER:
@@ -77,11 +88,17 @@ def customer_of(session: Session, comm: Communication) -> tuple[Customer | None,
     else:
         address = _email(comm.from_address)
         if address:
-            contact = contact or session.query(Contact).filter_by(company_id=comm.company_id, email=address).first()
+            if index is not None:
+                contact = contact or index["contact_by_email"].get(address)
+            else:
+                contact = contact or session.query(Contact).filter_by(company_id=comm.company_id, email=address).first()
             if contact is not None and contact.related_entity_type == RelatedEntityType.CUSTOMER:
                 customer_id = contact.related_entity_id
             else:
-                found = session.query(Customer).filter(Customer.company_id == comm.company_id, Customer.email.ilike(address)).first()
+                if index is not None:
+                    found = index["customer_by_email"].get(address)
+                else:
+                    found = session.query(Customer).filter(Customer.company_id == comm.company_id, Customer.email.ilike(address)).first()
                 customer_id = found.id if found else None
     customer = session.get(Customer, customer_id) if customer_id else None
     if customer is not None and customer.company_id != comm.company_id:
@@ -174,20 +191,31 @@ def request_out(session: Session, comm: Communication, customer: Customer | None
 def customer_requests(session: Session, company_id: uuid.UUID, *, customer_id: uuid.UUID | None = None, include_treated: bool = False, limit: int = 50) -> list[dict]:
     """The price requests customers sent, newest first; pending ones only by default."""
 
-    since = _now().timestamp() - LOOKBACK_DAYS * 86400
+    since = _now() - timedelta(days=LOOKBACK_DAYS)
     q = session.query(Communication).filter(
         Communication.company_id == company_id, Communication.direction == CommunicationDirection.INBOUND, Communication.status == "received",
+        Communication.occurred_at >= since,
     )  # fmt: skip
+    if customer_id is not None:
+        q = q.filter((Communication.related_entity_id == customer_id) | (Communication.related_entity_id.is_(None)))
+    index = _index(session, company_id)
+    linked = {
+        sid for (sid,) in session.query(ObjectLink.source_id).filter(
+            ObjectLink.company_id == company_id, ObjectLink.source_type == "communication", ObjectLink.target_type == "commercial_document", ObjectLink.relation == "concerns",
+        )
+    }  # fmt: skip
     out = []
     for comm in q.order_by(Communication.occurred_at.desc()).limit(400).all():
-        if _aware(comm.occurred_at).timestamp() < since or comm.purpose == NOT_A_REQUEST:
+        if comm.purpose == NOT_A_REQUEST:
             continue
-        customer, contact = customer_of(session, comm)
+        if comm.source != "manual" and not REQUEST_WORDS.search(_text(comm)):
+            continue  # cheap test first: most messages are not price requests
+        customer, contact = customer_of(session, comm, index)
         if customer is None or (customer_id is not None and customer.id != customer_id):
             continue
         if not looks_like_request(session, company_id, comm):
             continue
-        treated = _treated_by(session, comm)
+        treated = _treated_by(session, comm) if comm.id in linked else None
         if treated is not None and not include_treated:
             continue
         out.append(request_out(session, comm, customer, contact, treated))

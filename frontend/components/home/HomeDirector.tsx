@@ -21,7 +21,7 @@ export default async function HomeDirector() {
   const cards: { href: string; label: string; value: string; hint: string; alert?: boolean }[] = [];
   if (treasury) {
     const p90 = treasury.projection.at(-1);
-    cards.push({ href: "/direction", label: "Trésorerie à 90 jours", value: p90 ? fmtMoneyRange(p90.low, p90.high) : "—", hint: treasury.cash_basis === "simulated" ? "données simulées" : "projection déterministe", alert: treasury.below_min_cash });
+    cards.push({ href: "/comptabilite?tab=banque", label: "Trésorerie à 90 jours", value: p90 ? fmtMoneyRange(p90.low, p90.high) : "—", hint: treasury.cash_basis === "simulated" ? "données simulées" : "projection déterministe", alert: treasury.below_min_cash });
   }
   if (ownership?.valuation.estimated_min != null) {
     cards.push({ href: "/direction?tab=ownership", label: "Valeur estimée", value: fmtMoneyRange(ownership.valuation.estimated_min, ownership.valuation.estimated_max), hint: `estimation · confiance ${valueLabel("confidence", ownership.valuation.confidence)}` });

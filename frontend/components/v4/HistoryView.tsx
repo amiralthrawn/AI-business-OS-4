@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Sheet from "@/components/v4/Sheet";
-import { type HistoryAnswer, askHistory, downloadFile } from "@/lib/api-v4";
+import { type HistoryAnswer, askHistory } from "@/lib/api-v4";
 
 const SUGGESTIONS = [
   "Combien a-t-on facturé à BTP Rénov cette année ?",
@@ -12,7 +12,7 @@ const SUGGESTIONS = [
 ];
 
 // "Demande d'historique": the company questions its own history in plain
-// French, and can take everything it owns away in one export.
+// French. Shown on Demander à l'IA; the full export lives in Comptabilité → Exports.
 export default function HistoryView() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<HistoryAnswer | null>(null);
@@ -34,7 +34,7 @@ export default function HistoryView() {
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
+    <div id="historique" className="scroll-mt-24">
       <div className="space-y-4">
         <div className="rounded-2xl border border-border bg-surface p-5">
           <p className="text-[14.5px] font-semibold">Interroger l&apos;historique</p>
@@ -68,17 +68,6 @@ export default function HistoryView() {
             )}
           </div>
         )}
-      </div>
-      <div className="space-y-3">
-        <div className="rounded-2xl border border-border bg-surface p-5">
-          <p className="text-[14.5px] font-semibold">Exporter toutes mes données</p>
-          <p className="mt-1 text-[12.5px] text-text-soft">Un fichier ZIP avec vos clients, fournisseurs, produits, ventes, achats, lignes de documents, écritures, balance et le FEC. Ouvrable dans Excel.</p>
-          <button onClick={() => downloadFile("/workspace/export", "export-donnees.zip").catch((e) => setError(e.message))} className="mt-3 w-full rounded-xl bg-text px-4 py-2.5 text-[13.5px] font-semibold text-surface">Télécharger l&apos;export</button>
-        </div>
-        <div className="rounded-2xl border border-border bg-surface-alt p-5 text-[12.5px] text-text-soft">
-          <p className="font-semibold text-text">Vos données restent les vôtres</p>
-          <p className="mt-1">L&apos;export contient uniquement les données de votre entreprise, jamais celles d&apos;autres clients du logiciel.</p>
-        </div>
       </div>
     </div>
   );
