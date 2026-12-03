@@ -307,6 +307,9 @@ def overview(session: Session, company_id) -> dict:
     acc = accounting(session, company_id)["summary"]
     late_follow_ups = sum(1 for d in docs if d.follow_up_at is not None and _aware(d.follow_up_at) <= now and d.status in {"requested", "sent"})
     listing = listing_sheet(session, company_id)
+    from app.trade import inbox
+
+    pending_requests = inbox.customer_requests(session, company_id)
     flow_sales = [
         {"kind": "customer_request", "label": "Demandes", "open": count(K.CUSTOMER_REQUEST, {"new", "qualifying", "quoting", "negotiating"}), "total": count(K.CUSTOMER_REQUEST)},
         {"kind": "customer_quote", "label": "Devis", "open": count(K.CUSTOMER_QUOTE, {"draft", "sent"}), "total": count(K.CUSTOMER_QUOTE), "amount": total(K.CUSTOMER_QUOTE, {"draft", "sent"})},
@@ -336,10 +339,13 @@ def overview(session: Session, company_id) -> dict:
             "products": len(listing), "products_online": sum(1 for r in listing if r["online"]),
             "incomplete_products": sum(1 for r in listing if r["completeness"] < 1), "late_follow_ups": late_follow_ups,
             "pending_price_requests": count(K.SUPPLIER_QUOTE, {"requested"}),
+            "pending_customer_requests": len(pending_requests),
             "customers": session.query(Customer).filter_by(company_id=company_id).count(),
             "suppliers": session.query(Supplier).filter_by(company_id=company_id).count(),
         },  # fmt: skip
         "flows": {"sales": flow_sales, "purchases": flow_purchases},
+        "customer_requests": pending_requests,
+        "channels": inbox.channels(session, company_id),
         "drafts_to_validate": session.query(Communication).filter_by(company_id=company_id, status="draft").count(),
     }
 

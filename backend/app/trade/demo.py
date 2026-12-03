@@ -10,11 +10,13 @@ Idempotent: a second call does nothing.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
 from app.billing.service import record_payment
 from app.core.entities import (
+    Communication,
     Company,
     Contact,
     Customer,
@@ -28,12 +30,14 @@ from app.core.entities import (
     SupplierBrand,
     ValueBasis,
 )
+from app.core.entities.communication import CommunicationDirection
 from app.core.events.bus import EventBus
 from app.transactions.lifecycle import allowed_transitions
 from app.transactions.service import DocumentInput, LineInput, change_status, create_document, derive_document
 
 K = DocumentKind
 MARKER = "Exemple V4"
+PARIS = ZoneInfo("Europe/Paris")
 
 SUPPLIERS = [
     # name, city, email, phone, response_days, franco, terms, brands [(brand, official, discount)]
@@ -78,6 +82,48 @@ def _go(session: Session, bus: EventBus, doc, *statuses: str, at: datetime | Non
 def _date(doc, when: datetime, session: Session) -> None:
     doc.issued_at = when
     session.commit()
+
+
+def _at(now: datetime, days: int, hour: int, minute: int) -> datetime:
+    local = (now - timedelta(days=days)).astimezone(PARIS).replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return min(local.astimezone(timezone.utc), now - timedelta(minutes=20))
+
+
+# Price requests received from customers, as they arrive in a connected mailbox
+# or as the team notes a call / SMS. Four are waiting for a quote; Dupont's was
+# already turned into a quote (sales G); the last e-mail is not a request.
+INBOUND = [
+    # key, customer idx, channel, (days ago, hour, minute), subject, body, manual
+    ("mairie", 3, "email", (2, 17, 4), "Demande de devis cadenas vestiaires gymnase",
+     "Bonjour,\n\nPour l'équipement des vestiaires du gymnase Coubertin, pourriez-vous nous établir un devis pour :\n- 25 cadenas Abus 83/50 laiton\n- 6 cylindres Abus Bravus 3500 35x35\n\nLivraison aux services techniques, 14 rue Dailly.\n\nCordialement,\nNadia Faure\nServices techniques", False),
+    ("renov", 1, "phone", (1, 9, 12), "Appel : chevilles et résine pour lundi",
+     "Sophie a appelé : besoin de 50 boîtes de chevilles Fischer SX Plus 10x50 et 8 cartouches de résine Fischer FIS V 360 S pour lundi, chantier de Nanterre. Rappeler avec un prix avant ce soir.", True),
+    ("leroy", 2, "sms", (0, 7, 45), "SMS de Paul Leroy",
+     "Salut, tu peux me faire un prix pour 3 serrures Vachette V5200 et 3 cylindres Radial NT+ 30x30 ? Merci. Paul", True),
+    ("morel", 4, "email", (5, 11, 30), "Tableaux Legrand dispo ?",
+     "Bonjour,\nIl me faudrait 2 tableaux électriques Legrand 13 modules et 40 interrupteurs va-et-vient Céliane. C'est dispo et à quel prix ?\nJulien Morel", False),
+    ("dupont", 0, "email", (4, 8, 20), "Chiffrage chevilles et goujons",
+     "Bonjour, pouvez-vous me chiffrer 20 boîtes de chevilles Fisher DuoPower 8x40, 10 goujons FAZ II 10/20 et 6 cartouches Hilti HIT-HY 200 ? Merci, Marc", False),
+    ("thanks", 0, "email", (3, 16, 5), "Livraison bien reçue", "Bonjour, la livraison de mardi est bien arrivée, merci à votre chauffeur. Bonne journée, Marc", False),
+]  # fmt: skip
+
+
+def _inbound_requests(session: Session, company: Company, customers: list, now: datetime) -> dict:
+    out = {}
+    for key, idx, channel, (days, hour, minute), subject, body, manual in INBOUND:
+        customer = customers[idx]
+        contact = session.query(Contact).filter_by(company_id=company.id, related_entity_type=RelatedEntityType.CUSTOMER, related_entity_id=customer.id).first()
+        address = f"{contact.name} <{customer.email}>" if channel == "email" else (contact.name if manual else customer.phone)
+        comm = Communication(
+            company_id=company.id, channel=channel, direction=CommunicationDirection.INBOUND, status="received", subject=subject, body=body,
+            occurred_at=_at(now, days, hour, minute), from_address=address, contact_id=contact.id if contact else None,
+            related_entity_type=RelatedEntityType.CUSTOMER, related_entity_id=customer.id,
+            source="manual" if manual else "demo_email", external_id=None if manual else f"demo-v4-{key}-{company.id}",
+        )  # fmt: skip
+        session.add(comm)
+        out[key] = comm
+    session.commit()
+    return out
 
 
 def load_trade_demo(session: Session, bus: EventBus, company: Company) -> dict:
@@ -128,6 +174,7 @@ def load_trade_demo(session: Session, bus: EventBus, company: Company) -> dict:
         customers.append(c)
     session.commit()
     dupont, renov, leroy, mairie, morel = customers
+    received = _inbound_requests(session, company, customers, now)
 
     def line(sku: str, qty: float, price: float | None = None) -> LineInput:
         p = P[sku]
@@ -206,7 +253,7 @@ def load_trade_demo(session: Session, bus: EventBus, company: Company) -> dict:
     from app.trade.service import QuoteItem, create_quote
 
     created = create_quote(
-        session, bus, company, customer_id=dupont.id, request_text="Bonjour, pouvez-vous me chiffrer 20 boîtes de chevilles Fisher DuoPower 8x40, 10 goujons FAZ II 10/20 et 6 cartouches Hilti HIT-HY 200 ? Merci, Marc",
+        session, bus, company, customer_id=dupont.id, source_communication_ids=[received["dupont"].id], request_text="Bonjour, pouvez-vous me chiffrer 20 boîtes de chevilles Fisher DuoPower 8x40, 10 goujons FAZ II 10/20 et 6 cartouches Hilti HIT-HY 200 ? Merci, Marc",
         items=[
             QuoteItem(quantity=20, description=P["FIX-0001"].name, product_id=P["FIX-0001"].id, unit_price=13.90, unit_cost=8.20),
             QuoteItem(quantity=10, description=P["FIX-0003"].name, product_id=P["FIX-0003"].id, unit_price=95.00, unit_cost=58.00, needs_price_request=True),

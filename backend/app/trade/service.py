@@ -282,20 +282,35 @@ def product_sheet(session: Session, product: Product) -> dict:
 # --- Quote assistant ----------------------------------------------------------------
 
 _QTY_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(?:x|×|pcs?|pi[eè]ces?|u\.?|unit[ée]s?|bo[iî]tes?|lots?|m|ml|kg)?\b\s*(?:de\s+|d')?(.*)$", re.IGNORECASE)
-_QTY_SUFFIX_RE = re.compile(r"^(.*?)\s*(?:x|×|qt[ée]\s*:?)\s*(\d+(?:[.,]\d+)?)\s*$", re.IGNORECASE)
+_QTY_SUFFIX_RE = re.compile(r"^(.*?)\s+(?:x|×|qt[ée]\s*:?)\s*(\d+(?:[.,]\d+)?)\s*$", re.IGNORECASE)
+# A quantity inside a sentence: "pouvez-vous me chiffrer 20 boîtes de chevilles ..."
+_QTY_INSIDE_RE = re.compile(r"(?:^|[\s:(])(\d+(?:[.,]\d+)?)\s+(?:x\s+|×\s*)?(?:(?:pcs?|pi[eè]ces?|unit[ée]s?|bo[iî]tes?|lots?)\s+)?(?:de\s+|d')?(.+)$", re.IGNORECASE)
+# Numbers that are not quantities: addresses, dates, durations, amounts.
+_NOT_QTY_RE = re.compile(r"^(?:rue|avenue|av\.?|bd|boulevard|all[ée]e|place|chemin|route|impasse|quai|jours?|j\b|h\b|heures?|min|semaines?|mois|ans?|%|€|euros?|ht\b|ttc\b|janv|f[ée]v|mars|avr|mai|juin|juil|ao[uû]t|sept|oct|nov|d[ée]c)", re.IGNORECASE)
+# What follows the product in a sentence: "... pour lundi", "... livrés sur chantier".
+_TAIL_RE = re.compile(r"\s+(?:pour\s+(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|demain|le\s|la\s|fin|d[ée]but|notre|nos|un\s+chantier|chantier)|livr\w*|avant\s|d'ici|sur\s+chantier|merci|svp|s'il)\b.*$|\s*[?!.]+\s*$", re.IGNORECASE)
+
+
+def _clean_query(query: str) -> str:
+    return _TAIL_RE.sub("", query).strip(" ,;:-")
 
 
 def _heuristic_items(text: str) -> list[dict]:
-    chunks = [c.strip(" -•*\t") for c in re.split(r"[\n;]+|\s+\+\s+|,\s+(?=\d)|\bet\s+(?=\d)", text) if c and c.strip(" -•*\t")]
+    chunks = [c.strip(" -•*\t") for c in re.split(r"[\n;]+|(?<=[.!?])\s+|\s+\+\s+|,\s+(?=\d)|\bet\s+(?=\d)", text) if c and c.strip(" -•*\t")]
     items = []
     for chunk in chunks:
         m = _QTY_RE.match(chunk)
-        if m and m.group(2).strip():
-            items.append({"quantity": float(m.group(1).replace(",", ".")), "query": m.group(2).strip(), "explicit": True})
+        if m and m.group(2).strip() and not _NOT_QTY_RE.match(m.group(2).strip()):
+            items.append({"quantity": float(m.group(1).replace(",", ".")), "query": _clean_query(m.group(2).strip()) or m.group(2).strip(), "explicit": True})
             continue
         m = _QTY_SUFFIX_RE.match(chunk)
         if m:
-            items.append({"quantity": float(m.group(2).replace(",", ".")), "query": m.group(1).strip(), "explicit": True})
+            items.append({"quantity": float(m.group(2).replace(",", ".")), "query": _clean_query(m.group(1).strip()) or m.group(1).strip(), "explicit": True})
+            continue
+        m = _QTY_INSIDE_RE.search(chunk)
+        if m and m.group(2).strip() and not _NOT_QTY_RE.match(m.group(2).strip()) and _tokens(m.group(2)):
+            # Inside a sentence: kept only if it names a product or a brand (see analyze_request).
+            items.append({"quantity": float(m.group(1).replace(",", ".")), "query": _clean_query(m.group(2).strip()) or m.group(2).strip(), "explicit": False})
             continue
         if _tokens(chunk) and not chunk.rstrip().endswith(":"):
             # No quantity: kept only if it names a product or a brand (greetings,
@@ -344,6 +359,60 @@ def _product_brief(session: Session, product: Product) -> dict:
     return {"id": product.id, "name": product.name, "sku": product.sku, "brand": product.brand, "manufacturer_reference": product.manufacturer_reference, "unit": product.unit}
 
 
+def proposal_for(
+    session: Session, company_id: uuid.UUID, query: str, quantity: float, *, product: Product | None = None,
+    matches: list[tuple[Product, float]] | None = None, brand: str | None = None,
+) -> dict:  # fmt: skip
+    """One quote line as the assistant sees it: product, best known cost and
+    where it comes from, suggested price at the target margin, stock and the
+    brand's distributors. Used by the AI reading AND by the manual mode."""
+
+    matches = matches if matches is not None else ([(product, 1.0)] if product is not None else [])
+    product = product if product is not None else (matches[0][0] if matches else None)
+    if product is not None and not brand:
+        brand = product.brand
+    cost = best_cost(session, product) if product else Cost(None, "unknown", None, None, None, True, "Produit absent de la base")
+    margin = margin_for(product)
+    suggested = price_at_margin(cost.unit_cost, margin)
+    if product is not None and product.sale_price and (suggested is None or (cost.unit_cost is not None and (product.sale_price - cost.unit_cost) / product.sale_price >= margin)):
+        suggested = product.sale_price  # the catalog price, when it keeps at least the target margin
+    stock = stock_of(session, product.id) if product else {"physical": 0.0, "supplier": 0.0, "potential": 0.0, "suppliers": []}
+    distributors = distributors_for(session, company_id, brand)
+    reasons = []
+    if product is None:
+        reasons.append("produit absent de la base : il sera créé et sourcé")
+    if cost.unit_cost is None:
+        reasons.append("aucun prix d'achat connu")
+    elif cost.stale:
+        reasons.append("prix d'achat ancien ou non confirmé")
+    if product is not None and stock["physical"] < quantity and stock["supplier"] < quantity:
+        reasons.append("stock insuffisant chez nous et chez nos fournisseurs")
+    return {
+        "query": query, "quantity": quantity, "brand": brand,
+        "product": _product_brief(session, product) if product else None,
+        "confidence": matches[0][1] if matches else 0.0,
+        "alternatives": [_product_brief(session, p) for p, _ in matches[1:]],
+        "unit_cost": cost.unit_cost, "cost_basis": cost.basis, "cost_label": cost.label, "cost_supplier": cost.supplier_name,
+        "margin": margin, "suggested_price": suggested, "stock": stock, "distributors": distributors,
+        "needs_price_request": bool(reasons) and (product is None or cost.unit_cost is None or cost.stale or "stock insuffisant" in " ".join(reasons)),
+        "reasons": reasons, "source": None,
+    }  # fmt: skip
+
+
+def summarize(session: Session, company_id: uuid.UUID, proposals: list[dict], reader: str, prefix: str | None = None) -> dict:
+    total = sum((p["suggested_price"] or 0) * p["quantity"] for p in proposals)
+    cost_total = sum((p["unit_cost"] or 0) * p["quantity"] for p in proposals)
+    to_request = [p for p in proposals if p["needs_price_request"]]
+    brands = sorted({p["brand"] for p in proposals if p["brand"]})
+    summary = (prefix or "") + f"{len(proposals)} article(s) lu(s), {sum(1 for p in proposals if p['product'])} trouvé(s) dans la base"
+    if to_request:
+        summary += f", {len(to_request)} à faire chiffrer par les fournisseurs"
+    for b in brands:
+        names = [d["name"] for d in distributors_for(session, company_id, b)]
+        summary += f". {b} : " + (f"distribué par {', '.join(names)}" if names else "aucun distributeur connu, l'IA va en chercher")
+    return {"reader": reader, "items": proposals, "total_ht": round(total, 2), "cost_total": round(cost_total, 2), "brands": brands, "summary": summary + "."}
+
+
 def analyze_request(session: Session, company_id: uuid.UUID, text: str, *, use_llm: bool = True) -> dict:
     items, reader = parse_request(text, use_llm=use_llm)
     proposals = []
@@ -352,46 +421,8 @@ def analyze_request(session: Session, company_id: uuid.UUID, text: str, *, use_l
         brand = detect_brand(session, company_id, item["query"])
         if item.get("explicit") is False and not matches and not brand:
             continue
-        product = matches[0][0] if matches else None
-        if product is not None and not brand:
-            brand = product.brand
-        cost = best_cost(session, product) if product else Cost(None, "unknown", None, None, None, True, "Produit absent de la base")
-        margin = margin_for(product)
-        suggested = price_at_margin(cost.unit_cost, margin)
-        if product is not None and product.sale_price and (suggested is None or (cost.unit_cost is not None and (product.sale_price - cost.unit_cost) / product.sale_price >= margin)):
-            suggested = product.sale_price  # the catalog price, when it keeps at least the target margin
-        stock = stock_of(session, product.id) if product else {"physical": 0.0, "supplier": 0.0, "potential": 0.0, "suppliers": []}
-        distributors = distributors_for(session, company_id, brand)
-        reasons = []
-        if product is None:
-            reasons.append("produit absent de la base : il sera créé et sourcé")
-        if cost.unit_cost is None:
-            reasons.append("aucun prix d'achat connu")
-        elif cost.stale:
-            reasons.append("prix d'achat ancien ou non confirmé")
-        if product is not None and stock["physical"] < item["quantity"] and stock["supplier"] < item["quantity"]:
-            reasons.append("stock insuffisant chez nous et chez nos fournisseurs")
-        proposals.append({
-            "query": item["query"], "quantity": item["quantity"], "brand": brand,
-            "product": _product_brief(session, product) if product else None,
-            "confidence": matches[0][1] if matches else 0.0,
-            "alternatives": [_product_brief(session, p) for p, _ in matches[1:]],
-            "unit_cost": cost.unit_cost, "cost_basis": cost.basis, "cost_label": cost.label, "cost_supplier": cost.supplier_name,
-            "margin": margin, "suggested_price": suggested, "stock": stock, "distributors": distributors,
-            "needs_price_request": bool(reasons) and (product is None or cost.unit_cost is None or cost.stale or "stock insuffisant" in " ".join(reasons)),
-            "reasons": reasons,
-        })  # fmt: skip
-    total = sum((p["suggested_price"] or 0) * p["quantity"] for p in proposals)
-    cost_total = sum((p["unit_cost"] or 0) * p["quantity"] for p in proposals)
-    to_request = [p for p in proposals if p["needs_price_request"]]
-    brands = sorted({p["brand"] for p in proposals if p["brand"]})
-    summary = f"{len(proposals)} article(s) lu(s), {sum(1 for p in proposals if p['product'])} trouvé(s) dans la base"
-    if to_request:
-        summary += f", {len(to_request)} à faire chiffrer par les fournisseurs"
-    for b in brands:
-        names = [d["name"] for d in distributors_for(session, company_id, b)]
-        summary += f". {b} : " + (f"distribué par {', '.join(names)}" if names else "aucun distributeur connu, l'IA va en chercher")
-    return {"reader": reader, "items": proposals, "total_ht": round(total, 2), "cost_total": round(cost_total, 2), "brands": brands, "summary": summary + "."}
+        proposals.append(proposal_for(session, company_id, item["query"], item["quantity"], matches=matches, brand=brand))
+    return summarize(session, company_id, proposals, reader)
 
 
 @dataclass
@@ -408,7 +439,8 @@ class QuoteItem:
 def create_quote(
     session: Session, event_bus: EventBus, company: Company, *, items: list[QuoteItem], customer_id: uuid.UUID | None = None,
     new_customer_name: str | None = None, request_text: str | None = None, launch_price_requests: bool = True,
-    owner_user_id: uuid.UUID | None = None, validity_days: int = 30,
+    owner_user_id: uuid.UUID | None = None, validity_days: int = 30, source_communication_ids: list[uuid.UUID] | None = None,
+    assisted: bool = True,
 ) -> dict:  # fmt: skip
     from app.transactions.service import DocumentInput, LineInput, NewCustomer, NewProduct, change_status, create_document
 
@@ -426,7 +458,7 @@ def create_quote(
     now = _now()
     request = create_document(session, event_bus, company.id, DocumentInput(
         kind=K.CUSTOMER_REQUEST, customer_id=customer_id, new_customer=new_customer, title=_title(items), notes=request_text,
-        source="ai", lines=[LineInput(product_id=ln.product_id, new_product=ln.new_product, description=ln.description, quantity=ln.quantity) for ln in lines],
+        source="ai" if assisted else "manual", lines=[LineInput(product_id=ln.product_id, new_product=ln.new_product, description=ln.description, quantity=ln.quantity) for ln in lines],
     ), owner_user_id)  # fmt: skip
     # Products created for unknown lines are reused for the quote lines.
     for ln, req_line in zip(lines, request.lines):
@@ -434,8 +466,12 @@ def create_quote(
             ln.product_id, ln.new_product = req_line.product_id, None
     quote = create_document(session, event_bus, company.id, DocumentInput(
         kind=K.CUSTOMER_QUOTE, customer_id=request.customer_id, title=request.title, due_at=now + timedelta(days=validity_days),
-        payment_terms=_customer_terms(session, request.customer_id), source="ai", lines=lines,
+        payment_terms=_customer_terms(session, request.customer_id), source="ai" if assisted else "manual", lines=lines,
     ), owner_user_id)  # fmt: skip
+    for comm_id in dict.fromkeys(source_communication_ids or []):
+        # The message(s) the request was read from: the request stays traceable
+        # to "E-mail du 11/11/2026 à 17h04 de ..." and leaves the pending list.
+        create_link(session, company_id=company.id, source_type="communication", source_id=comm_id, target_type="commercial_document", target_id=request.id, relation="concerns", origin="system")
     create_link(session, company_id=company.id, source_type="commercial_document", source_id=quote.id, target_type="commercial_document", target_id=request.id, relation="derived_from", origin="system")
     change_status(session, event_bus, request, "quoting")
 
