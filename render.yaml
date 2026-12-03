@@ -14,7 +14,10 @@ services:
     rootDir: backend
     plan: free  # sleeps after 15 min without visit (agents pause); use starter to keep them running 24h/24
     buildCommand: pip install -r requirements.txt
-    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    # The database update is retried: during a deploy the previous version keeps
+    # running (and its agents keep reading) until the new one is up, which can
+    # deadlock a schema change. Nothing is lost, the update is simply run again.
+    startCommand: (for i in 1 2 3 4 5; do alembic upgrade head && break; echo "nouvel essai dans 10 s"; sleep 10; done; alembic upgrade head) && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
