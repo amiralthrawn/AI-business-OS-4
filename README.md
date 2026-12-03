@@ -70,10 +70,10 @@ Dans un espace vide, **Données → « Charger l'exemple négoce »** remplit un
 ## Mettre la V4 en ligne sur le même lien que la V3 (Render)
 
 Le lien actuel est servi par les deux services Render de la V3 (API et site), branchés sur le dépôt `AI-business-OS-3.0`. Pour garder **le même lien** :
-1. Render → service **API** → *Settings* → *Build & Deploy* → *Repository* : choisir `AI-business-OS-4`, branche `main`.
-2. Même chose pour le service **site web**.
+1. Render → service **API** → *Settings* → *Build & Deploy* → *Repository* : choisir `AI-business-OS-4`, branche `main`. Vérifier : *Root Directory* `backend`, *Build Command* `pip install -r requirements.txt`, *Start Command* identique à celle de `render.yaml` (elle réessaie la mise à jour de la base).
+2. Même chose pour le service **site web** : *Root Directory* `frontend`, *Build Command* `npm ci && npm run build`, *Start Command* `npm run start -- -p $PORT`.
 3. Dans *Environment* : ajouter `OPEN_ACCESS=true` sur l'API et `NEXT_PUBLIC_OPEN_ACCESS=true` sur le site.
-4. *Manual Deploy* → *Deploy latest commit* sur les deux. La base est conservée : sa structure est mise à jour automatiquement au démarrage (`alembic upgrade head`).
+4. *Manual Deploy* → *Deploy latest commit* sur les deux. La base est conservée : sa structure est mise à jour automatiquement au démarrage (`alembic upgrade head`). Si le log montre `deadlock detected`, c'est l'ancienne version encore active pendant le déploiement : relancer le déploiement suffit, rien n'est perdu.
 
 L'hébergement définitif (Hostinger), l'authentification à 4 niveaux et le parcours site → logiciel sont les prochaines étapes.
 
