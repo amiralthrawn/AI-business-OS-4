@@ -34,6 +34,11 @@ class DocumentKind(str, enum.Enum):
     SUPPLIER_INVOICE = "supplier_invoice"
     CUSTOMER_CREDIT_NOTE = "customer_credit_note"
     SUPPLIER_CREDIT_NOTE = "supplier_credit_note"
+    # V4: goods coming back. A customer return (RMA) is authorized, received,
+    # inspected, then usually closed by a credit note; a supplier return
+    # sends non-conforming goods back and claims a supplier credit note.
+    CUSTOMER_RETURN = "customer_return"
+    SUPPLIER_RETURN = "supplier_return"
 
 
 SALES_KINDS = frozenset(
@@ -44,6 +49,7 @@ SALES_KINDS = frozenset(
         DocumentKind.CUSTOMER_DELIVERY,
         DocumentKind.CUSTOMER_INVOICE,
         DocumentKind.CUSTOMER_CREDIT_NOTE,
+        DocumentKind.CUSTOMER_RETURN,
     }
 )
 PROCUREMENT_KINDS = frozenset(
@@ -54,6 +60,7 @@ PROCUREMENT_KINDS = frozenset(
         DocumentKind.RECEPTION,
         DocumentKind.SUPPLIER_INVOICE,
         DocumentKind.SUPPLIER_CREDIT_NOTE,
+        DocumentKind.SUPPLIER_RETURN,
     }
 )
 
@@ -88,6 +95,9 @@ class CommercialDocument(Base, IdMixin, TimestampMixin):
     # When the next follow-up is due (quotes, RFQs). Read-time derived "due"
     # state -- there is no scheduler (see brain/decisions.md #33).
     follow_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # V4: how many follow-ups were already prepared for this document (the
+    # purchasing agent stops relaunching and sources alternatives after 2).
+    follow_up_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     # When the physical/financial event actually happened (goods received,
     # delivered, invoice paid) -- the OBSERVED counterpart of `due_at`.
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

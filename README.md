@@ -1,438 +1,104 @@
-# AI Business OS 3.0
+# AI Business OS 4
 
-**A decision-and-action operating system for small and mid-size companies.**
+**Le système d'exploitation d'une PME de négoce : ventes, achats, stock, comptabilité et agents IA, reliés de bout en bout.**
 
-AI Business OS gives a company one place that says, in plain language, *what is happening*, *why it matters* and *what to do next*, and then lets a human validate the action before anything is sent, changed or executed.
+La V4 part de la V3 (comptes, configuration guidée par l'IA, flux de décisions, agents Analyste / Veilleur / Directeur / Exécutant) et refond tout l'onglet **Données** pour qu'il fonctionne comme le quotidien d'une entreprise de négoce : une demande de prix arrive, l'IA chiffre, interroge les bons fournisseurs, relance, et chaque facture entre directement en comptabilité.
 
-Most business software either stores records (ERP, CRM) or charts them (BI dashboards). AI Business OS aims at a third thing: it connects operational data, business objects and transactions, detects what deserves attention, and turns it into concrete, explainable decisions and actions, with a human always in the loop.
+> Historique : le README complet de la V3 (architecture détaillée, principes, limites) est conservé dans [`docs/README-V3.md`](docs/README-V3.md). Les choix de conception sont dans [`brain/`](brain/).
 
-> **Project status:** version 3.0, the first step toward a sellable V1. On top of the 2.0 MVP it adds real accounts (sign-in, invitations), one isolated space per company, and roles the director configures. The AI-led onboarding, connectors and the two agents come next. This README describes what is **implemented today**, not a target design. Everything simulated or not yet connected is listed in [Limitations and honesty](#limitations-and-honesty). Every non-obvious design choice is recorded in [`brain/decisions.md`](brain/decisions.md).
+---
 
+## Nouveautés de la V4
+
+### 1. Onglet Données en vues tableur
+Une seule page, des onglets : **Vue d'ensemble · Ventes · Achats · Clients · Fournisseurs · Listing produits · Comptabilité · Historique & export**.
+- Chaque vue est un tableur : recherche, tri par colonne, filtres (type de document, statut), totaux, export Excel (CSV `;`).
+- La **vue d'ensemble** montre les indicateurs (ventes, devis en cours, à encaisser, à payer, TVA à reverser, valeur du stock, demandes de prix en attente) et les deux flux complets :
+  - vente : demande → devis → commande → bon de livraison → facture → retour → avoir → **comptabilité**
+  - achat : demande d'achat → demandes de prix → commande → réception → facture → retour → avoir → **comptabilité**
+
+### 2. Flux d'achat et de vente réalistes
+- Nouveaux documents **Retour client** (accord de retour, réception, contrôle, clôture par un avoir) et **Retour fournisseur** (accord, renvoi, avoir fournisseur).
+- Devis, bons de livraison (transporteur, n° de suivi), factures avec échéances, règlements, avoirs et remboursements, déjà présents en V3, sont tous reliés dans « l'affaire complète ».
+
+### 3. Comptabilité en direct
+Une facture émise, un avoir validé, une facture fournisseur reçue ou un règlement enregistré **est immédiatement une écriture** : journaux Ventes / Achats / Banque, comptes 411 / 401 / 707 / 607 / 709 / 609 / 44571 / 44566 / 512, balance, et **export FEC**. Les écritures sont calculées depuis les documents : impossible d'oublier une facture ou de la passer deux fois.
+
+### 4. Fiches complètes
+- **Fiche produit** : référence interne, description **universelle**, marque, référence fabricant, EAN, caractéristiques techniques, marge cible, et **la référence propre à chaque fournisseur** (la description reste la même, la référence change selon le fournisseur). Les champs manquants sont signalés.
+- **Fiche fournisseur** : coordonnées, franco, délai avant relance, et surtout **les marques qu'il distribue** (distributeur officiel ou revendeur, remise).
+- **Fiche client** : type (artisan, entreprise, collectivité…), SIRET, conditions de paiement, plafond d'encours.
+
+### 5. Devis assisté par l'IA
+Données → **+ Devis assisté par l'IA**. On colle la demande du client (« 30 boîtes de chevilles Fisher DuoPower, 4 serrures Vachette… ») :
+1. l'IA lit la demande (modèle de langage via OpenRouter si une clé est configurée, sinon lecture automatique) ;
+2. elle retrouve chaque produit dans la base (même mal orthographié : « Fisher » = Fischer), le **meilleur prix d'achat** et sa date, le **stock** (dépôt et fournisseurs), les **distributeurs de la marque** ;
+3. elle propose le prix de vente à la marge cible ; on ajuste ;
+4. un clic crée la demande client, le **devis**, et une demande d'achat pour ce qui manque.
+
+### 6. Agent achats (demandes de prix, relances, sourcing)
+- Une demande de prix n'est envoyée **qu'aux fournisseurs qui distribuent la marque** du produit.
+- Les e-mails sont **préparés en brouillon** (rien n'est envoyé sans validation, dans Communications).
+- Sans réponse au bout du délai du fournisseur, l'agent prépare une **relance** ; après 2 relances, il **source des alternatives** (fournisseurs déjà en compte sur la même famille, puis recherche web si configurée).
+- Quand un fournisseur répond, on saisit sa réponse sur la demande de prix : prix, **sa référence**, délai, stock. La base est mise à jour partout, la comparaison montre la meilleure offre, et le devis client se recalcule en un clic (« Appliquer les meilleures offres »).
+- L'agent tourne tout seul avec les autres agents, ou à la demande (« Lancer les relances »).
+
+### 7. Listes de stock fournisseurs et boutique en ligne
+- Sur une fiche fournisseur, on importe sa **liste de stock / tarif** (CSV ou copier-coller Excel : `reference ; designation ; marque ; quantite ; prix`). Les produits sont reconnus par la référence du fournisseur, la référence fabricant ou l'EAN ; les nouveaux sont créés.
+- **Données → Boutique en ligne** : on choisit les produits publiés. La **boutique publique** (`/boutique/<id de l'entreprise>`) affiche les prix TTC et la disponibilité réelle (« En stock », « Disponible sous 3 à 5 jours » grâce au stock fournisseur, « Sur commande »).
+
+### 8. Historique & export
+- **Questions en français sur l'historique** (« Combien a-t-on facturé à BTP Rénov ? », « nos 3 plus gros clients ? ») : réponse calculée uniquement sur les données de l'entreprise, avec les documents concernés.
+- **Export complet** en un clic (ZIP) : clients, fournisseurs, produits, ventes, achats, lignes, écritures, balance et FEC.
+
+### 9. Accès libre (temporaire)
+Plus besoin d'e-mail ni de mot de passe : en ouvrant le lien, chaque visiteur obtient **son propre espace d'entreprise** (isolé des autres) et arrive **directement dans la configuration**. La page de connexion reste disponible pour les comptes existants. Pour refermer : `OPEN_ACCESS=false` (API) et `NEXT_PUBLIC_OPEN_ACCESS=false` (site).
+
+### 10. Données d'exemple
+Dans un espace vide, **Données → « Charger l'exemple négoce »** remplit une entreprise de quincaillerie / BTP fictive : 5 distributeurs (Fischer, Vachette, Abus, Legrand, Bosch Professional), 13 produits, 5 clients (artisans, entreprise, mairie) et toutes leurs affaires : devis envoyés, refusés, commandes livrées, factures payées ou en retard, un retour client avec avoir, un retour fournisseur, des demandes de prix en attente dont une à relancer. Les marques sont réelles ; distributeurs, clients et montants sont fictifs.
+
+---
 
 ## Démarrer en local (Windows)
 
 1. Installez **Python 3.10+** et **Node.js 20.9+** (une seule fois).
-2. Récupérez la dernière version du dépôt (`git pull`, ou « Fetch / Pull » dans GitHub Desktop).
-3. Double-cliquez sur **`start.bat`**. Au premier lancement il prépare tout seul : fichier `.env` avec sa clé secrète, dépendances Python et Node, base de données. Cela prend quelques minutes, les fois suivantes quelques secondes.
-4. Le navigateur s'ouvre sur `http://localhost:3000`. Cliquez sur **« Créer un compte »** : vous créez l'espace de votre entreprise et vous en êtes la direction.
-5. Invitez ensuite votre équipe dans **Configuration → Équipe et accès**.
+2. Téléchargez le dépôt (bouton **Code → Download ZIP**, puis décompressez) ou `git pull`.
+3. Double-cliquez sur **`start.bat`** : il prépare `.env`, les dépendances et la base, puis lance l'API et le site.
+4. Le navigateur s'ouvre sur `http://localhost:3000` : vous arrivez directement dans la configuration.
+5. Allez dans **Données** et cliquez sur **« Charger l'exemple négoce »** pour voir la V4 avec des données.
 
-Pour arrêter, fermez les deux fenêtres « backend » et « frontend ».
+## Mettre la V4 en ligne sur le même lien que la V3 (Render)
 
-## What's new in 3.0
+Le lien actuel est servi par les deux services Render de la V3 (API et site), branchés sur le dépôt `AI-business-OS-3.0`. Pour garder **le même lien** :
+1. Render → service **API** → *Settings* → *Build & Deploy* → *Repository* : choisir `AI-business-OS-4`, branche `main`.
+2. Même chose pour le service **site web**.
+3. Dans *Environment* : ajouter `OPEN_ACCESS=true` sur l'API et `NEXT_PUBLIC_OPEN_ACCESS=true` sur le site.
+4. *Manual Deploy* → *Deploy latest commit* sur les deux. La base est conservée : sa structure est mise à jour automatiquement au démarrage (`alembic upgrade head`).
 
-- **Accounts:** sign-up for a new company, sign-in, single-use invitation links. Passwords hashed with scrypt, 12-hour signed sessions.
-- **One space per company:** every query and every Event Log entry is scoped to the signed-in company.
-- **Roles the director controls:** new base role *Comptabilité*, company-specific job roles, and per-person access grants and revocations.
-- **Configuration by the AI (step 2):** 55 sectors and 200+ tools (ERP, CRM, accounting, banks, BI, spreadsheets, databases, payment, HR, e-commerce…). The chosen sector gives the AI its vocabulary, key metrics, usual risks and outside factors; the chosen tools produce an integration plan with the exact export path of each tool.
-- **Guided questionnaire:** the setup asks tick-the-box questions (what to improve, what holds you back, what outside the company weighs on results) with 6 to 7 choices specific to the sector and an optional free precision. The AI watches every function by default; there is nothing to configure there. Tools are asked over four pages, each saying why.
-- **Real data import:** One drop zone recognises CSV, Excel and French FEC files by their content and reads them for real into customers, suppliers, products and a financial summary. Columns are recognised by meaning; re-importing never duplicates.
-- **No demonstration data for a real company:** no demo mailbox, no fake "sent" email (an approved email is handed to the person, who sends it and confirms), no demo-site analysis.
-- **Three-level interface, adapted to the role (step 3):** Home opens on the AI's briefing for the person and its recommendations (level 1), each with its reasoning and options one click away (level 2), and links to the underlying data (level 3). `GET /home`, the task list and the approval bell are now cut on the server to what the profile may see and approve: an employee no longer receives the company's finance and intelligence picture.
-- **One-click launch:** `start.bat` now creates `.env`, installs dependencies and migrates the database by itself.
+L'hébergement définitif (Hostinger), l'authentification à 4 niveaux et le parcours site → logiciel sont les prochaines étapes.
 
----
+## Variables utiles
 
-## Table of contents
-
-- [Démarrer en local (Windows)](#démarrer-en-local-windows)
-- [What's new in 3.0](#whats-new-in-30)
-- [Vision](#vision)
-- [From V1 to V2: what fundamentally changed](#from-v1-to-v2-what-fundamentally-changed)
-- [Design principles](#design-principles)
-- [How it works](#how-it-works)
-- [Implemented capabilities](#implemented-capabilities)
-- [Product tour](#product-tour)
-- [Architecture](#architecture)
-- [Quick Start (Windows)](#quick-start-windows)
-- [Deploying on Render](#deploying-on-render)
-- [Testing and quality checks](#testing-and-quality-checks)
-- [Limitations and honesty](#limitations-and-honesty)
-- [Documentation](#documentation)
-
----
-
-## Vision
-
-A company is not a set of tables. It is a web of customers, suppliers, products, quotes, orders, invoices, emails, people and cash, and every one of these relates to the others. A decision is only as good as the context around it.
-
-AI Business OS is designed around a single loop:
-
-```text
-OBJECT  →  RELATED OBJECTS  →  CONTEXT  →  INTELLIGENCE  →  DECISION  →  ACTION  →  HUMAN VALIDATION
-```
-
-- **Decision-oriented.** The Command Center answers "what needs my attention and what should I decide?", not "here are forty charts".
-- **Action-oriented.** Insights end in something you can do: a draft email, a task, a purchase order, an HR decision, a website change. Each one is prepared by the system and approved by a person.
-- **Explainable.** Every conclusion shows its reasoning trail and the data it came from. Every value carries its basis (observed, declared, estimated, benchmark, simulated or unknown).
-- **Honest.** When data is missing, the product says so ("données insuffisantes", "non configuré") instead of inventing a number, a trend or an integration.
-
-## From V1 to V2: what fundamentally changed
-
-**V1** established the intelligence pipeline: a Data Core, baselines, significance scoring, observation, interpretation into risks and opportunities, decision options, and a Human-in-the-loop (HITL) task executor. It reasoned mostly over flat *transactions*.
-
-**V2** reorganised the product around **business objects and their relationships**, so intelligence and actions work on the real shape of a company's activity. **V2.1** extended that model to people, director-level finance, compliance, sourcing and website intelligence.
-
-| Dimension | V1 | V2 / V2.1 |
-|---|---|---|
-| **Business objects** | Suppliers, customers, products, flat transactions | Commercial documents (customer request → quote → order → delivery → invoice; purchase request → supplier quote → purchase order → reception → supplier invoice), document lines, cost items, catalog and stock, employees, candidates, bank accounts, shareholders |
-| **Relations** | Foreign keys and a single "related entity" pointer | One **relationship graph** over three storages (FKs, V1 pointers, a generic `ObjectLink` table) and a contextual API that returns any object with its breadcrumb, related objects, history, signals and allowed actions |
-| **Transactions** | Recorded facts only | Documents with a lifecycle, numbering and derivation chain, **posted** into the V1 ledger. Planned vs. actual **margin engine**, **supplier benchmark** with ranges and confidence |
-| **Intelligence** | Risks and opportunities over transactions | The same V1 engine, fed by V2 objects: late quotes, supplier cost increases, cash below the declared minimum, skill gaps, cheaper sources found. No parallel AI system |
-| **Actions** | Tasks, including AI-proposed tasks pending validation | Contextual actions on every object (derive, draft email, submit for approval, apply HR decision, apply website change) through the **same** HITL mechanism |
-| **Human-in-the-loop** | Approve or reject a proposed task | Also covers outbound email, HR decisions and website changes. Approval rights depend on role and custom per-profile access, and sensitive domains are director-only |
-| **Users** | Single implicit operator | Roles (director, sales, procurement, operations, HR, employee) with custom grants/revokes, enforced by the backend |
-
-## Design principles
-
-1. **Modular monolith.** One FastAPI backend and one Next.js frontend. No microservices, message queue, vector database or multi-agent framework.
-2. **Deterministic first, LLM second.** Classification, scoring, margins, projections and recommendations are deterministic Python. An LLM, when configured, only rewrites explanations or drafts in natural language, and is instructed not to add facts. Without an API key, the product runs fully offline with deterministic text.
-3. **Nothing external happens without a human.** Every outbound or sensitive action becomes a `PENDING_VALIDATION` task that a person with the right permission approves or rejects.
-4. **Uncertainty is visible.** Values carry a basis and confidence, and ranges stay ranges instead of being collapsed to a midpoint. Simulated demo data is stored as simulated and shown with a red "Simulé" badge.
-5. **No invented history.** Charts use real series only, and too little history produces an explicit empty state, not an extrapolation.
-
-## How it works
-
-```text
-BUSINESS DATA + BUSINESS OBJECTS
-        ↓
-RELATIONSHIPS   one graph over FKs, V1 pointers and ObjectLink
-        ↓
-TRANSACTIONS    commercial documents → ledger facts the V1 analytics already read
-        ↓
-CONTEXT         GET /objects/{type}/{id}/context: breadcrumb, related, history, signals, actions
-        ↓
-INTELLIGENCE    Business Context → Baseline → Significance → Observation
-                → Interpretation (risk / opportunity / insight) → Decision options
-        ↓
-DECISION → ACTION → HUMAN VALIDATION → RESULT (a real status change, never simulated)
-```
-
-The AI Orchestrator answers targeted or cross-domain questions ("why is our margin dropping?") by reading a derived Business State Snapshot and calling only the typed capabilities it needs, rather than scanning the database blindly. Layer-by-layer detail lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (V1 layers) and [`brain/architecture.md`](brain/architecture.md) (V2/V2.1).
-
-## Implemented capabilities
-
-### V1 foundation (kept, now fed by V2 objects)
-
-- **Business Context** (company profile, monitored domains, objectives, declared baselines), with configuration suggestions that are never auto-applied.
-- **Baseline and Significance**: what "normal" is for a metric (observed, declared or generic), and whether a deviation matters across several independent dimensions.
-- **Observation → Interpretation → Decision**: pluggable observables, deterministic classification into risks and opportunities, and two or three decision options with trade-offs and a recommendation.
-- **Tasks and HITL executor**: the single place where tasks are written and approved actions are executed.
-- **Ask AI** over the Orchestrator, plus a `deals` agent with read capabilities over V2 objects.
-
-### V2: business objects, relations and transactions
-
-- **Commercial documents** for the full sales and purchasing flows, with statuses, numbering, derivation (quote → order → delivery → invoice) and posting into the ledger.
-- **Relationship graph and contextual API**: every object page shows its breadcrumb, related objects, timeline, open signals and the actions allowed for the current user. Forbidden actions stay visible but disabled, with the reason.
-- **Margin engine**: planned vs. current margin per order and line, with cost items (transport, customs, insurance…) and their basis.
-- **Supplier benchmark**: total cost and lead-time ranges per supplier for a given quantity, with a recommended option and its confidence.
-- **Catalog and stock**: products, supplier terms, three kinds of stock, CSV import.
-- **Communications hub**: inbox, sent and drafts, message analysis (intents, document references, suggested links), template- or LLM-assisted drafts, submission for approval, and follow-ups computed at read time (no scheduler).
-- **Roles and permissions** enforced on every router.
-
-### V2.1: people, director finance, compliance, sourcing, website
-
-- **People**: employees, labelled cost ranges, measurable contribution (never a ranking or a verdict), skills-gap analysis, candidates created from application emails, and HR decisions applied only after director approval.
-- **Director finance** (director-only by default):
-  - treasury with accounts (masked identifiers only);
-  - planned, actual and estimated cash movements, and receivables/payables read from documents;
-  - a **30/60/90-day projection as a low–high range**, with a cash-risk signal below the declared minimum;
-  - cap table, and an **estimated valuation range** (never an official value).
-- **Compliance and outside experts**: compliance matters as tasks linked to the documents they concern, a recommendation of the expertise needed, fee *estimates*, and draft requests to experts.
-- **Sourcing**: sourcing runs for purchase requests with visible steps. Leads come from known suppliers or real web results with their URL, and a price is recorded only when the source states it.
-- **Website intelligence**: limited same-domain crawl (robots.txt respected) and SEO issues with what/why/how. Change proposals are shown as diffs and approved through HITL, then *applied manually*, since there is no CMS connector.
-- **AI activity visibility**: each AI run records its real steps and mode (real, simulated or partial).
-
-### UX finishing pass
-
-- **Typography**: titles in Fraunces, interface in Plus Jakarta Sans, and **every number in IBM Plex Mono with tabular figures**, centralised in `globals.css`.
-- **Director charts**:
-  - interactive sparklines built **only from real monthly series**, with a 3-month minimum and the current month marked partial;
-  - range bars for the treasury projection against the declared minimum;
-  - a donut for the capital distribution;
-  - hover tooltips and entry animations, all respecting `prefers-reduced-motion`.
-- **Functional mailboxes** (sales@, orders@, rfq@, careers@, support@, contact@):
-  - a deterministic, displayed classification of existing messages;
-  - honest status per box: *Connectée* / *Démonstration* / *Non configurée*;
-  - an "awaiting reply" indicator, and the existing AI draft → edit → HITL send flow.
-- **Follow-up performance**: prepared, pending, validated, sent, replies and linked orders are counted as separate stages. Rates are shown only from 3 sent messages.
-- **Campaign performance**:
-  - *declared* figures (from reports) separated from *observed* counts;
-  - budget, attribution and ROI marked "not available" until real data and links exist;
-  - rule-based recommendations that state the data used and their limits.
-- **Onboarding** (5-step wizard) stays at `/onboarding` and is reachable from Configuration. Direct access to the app is unchanged.
-
-## Product tour
-
-| Area | Route | What you can do |
-|---|---|---|
-| Command Center | `/` | KPIs with real monthly trends, sector pulse, operations in progress, director view, decisions to take, pending validations |
-| Sales / Procurement / Finance | `/business/sales`, `/business/procurement`, `/business/finance` | Deals pipeline, supplier consultations and benchmark, 12-month trends, margins |
-| Documents | `/documents/[id]`, `/documents/new` | Full document lifecycle, lines, margin, derivations, related objects |
-| Catalog & stock | `/data/products` | Products, supplier terms, stock positions, CSV import |
-| Communications | `/communications` | Mailboxes, inbox, drafts and validation, follow-ups and performance, contacts, channels and campaigns, website & SEO |
-| People | `/people` | Employees, cost, contribution, skills gap, candidates, HR decisions |
-| Direction | `/direction` | Treasury, accounts, projection, cap table and valuation (director-only) |
-| Intelligence | `/intelligence/*` | Risks, opportunities and decision intelligence, each with its reasoning trail |
-| Actions & validations | `/actions/tasks`, `/actions/compliance` | Task board, approvals, compliance matters |
-| Ask AI | `/ai/ask-ai` | Questions answered by the Orchestrator |
-| Configuration | `/settings` | Business context, users, roles and custom access, link to the onboarding wizard |
-| Onboarding | `/onboarding` | Step-by-step setup (company, organisation, systems, role, summary) |
-
-Routes such as `/business/crm`, `/business/hr`, `/business/marketing`, `/business/supply-chain`, `/ai/agents`, `/ai/reports`, `/actions/emails`, `/actions/workflows`, `/actions/automations`, `/data/documents` and `/intelligence/external-intelligence` are **placeholders** ("Pas encore disponible dans ce MVP") and are not linked from the sidebar.
-
-## Architecture
-
-### Tech stack
-
-| Layer | Technologies |
+| Variable | Rôle |
 |---|---|
-| Backend | Python 3.10+, FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, pydantic-settings, SQLite (local) or PostgreSQL (psycopg 3), pytest, `openai` SDK (optional) |
-| Frontend | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS v4, ESLint 9. Charts are hand-built SVG (no charting library) |
-| Tooling | PowerShell launchers for Windows, optional Cloudflare quick tunnel for temporary public demos |
+| `OPENROUTER_API_KEY` | Active la lecture des demandes par l'IA, les réponses sur l'historique et la recherche web d'alternatives. Sans clé, tout fonctionne en mode automatique (règles). |
+| `OPEN_ACCESS` / `NEXT_PUBLIC_OPEN_ACCESS` | Accès libre sans compte (`true` par défaut en V4). |
+| `AUTH_SECRET_KEY` | Signe les sessions (obligatoire). |
+| `AGENTS_SCHEDULER` | Fait tourner les agents (dont l'agent achats) en continu. |
 
-### Backend modules
+## Tests
 
-| Module | Responsibility |
-|---|---|
-| `app/core` | Data model (entities), analytics, baseline, significance, event bus |
-| `app/objects` | Object registry, relationship graph, links, contextual API, search |
-| `app/transactions` | Document lifecycle, derivation, ledger posting, margin engine |
-| `app/catalog` | Products, supplier terms, stock, CSV import |
-| `app/domains` | Finance, procurement (incl. benchmark) and sales overviews. `crm`, `hr`, `marketing` and `supply_chain` are empty placeholders |
-| `app/observation`, `app/interpretation`, `app/decision`, `app/snapshot` | V1 intelligence pipeline |
-| `app/ai` | Orchestrator, capabilities, agents, Ask AI, LLM abstraction with a deterministic fallback |
-| `app/actions` | Task lifecycle and the HITL action executor |
-| `app/communications` | Messages, analysis, drafts, submission, follow-ups, mailboxes and performance views |
-| `app/connectors` | Mock email, calendar and website providers plus the ingestion pipeline |
-| `app/access` | Roles, permission catalog, custom access, `require()` dependency |
-| `app/people`, `app/treasury`, `app/compliance`, `app/sourcing`, `app/website` | V2.1 domains |
-| `app/home` | Command Center read model (composes, computes nothing new) |
-
-### Repository structure
-
-```text
-AI-business-OS/
-├── README.md
-├── .env.example            # configuration template (copy to .env)
-├── start.bat / start.ps1   # local launcher: backend + frontend in two windows
-├── demo.bat / demo.ps1     # optional temporary public demo via Cloudflare quick tunnels
-├── docs/ARCHITECTURE.md    # V1 architecture reference, one section per layer
-├── brain/                  # per-topic design notes and the decision log
-├── backend/
-│   ├── app/                # FastAPI application (modules above)
-│   ├── alembic/            # database migrations
-│   ├── data/               # seed.py (+ seed_v2.py, seed_v21.py): idempotent demo data
-│   ├── tests/              # pytest suite
-│   └── requirements.txt
-└── frontend/
-    ├── app/                # Next.js routes: onboarding/ and (app)/ (the main shell)
-    ├── components/         # ui/ primitives, objects/, communications/, home/, direction/…
-    ├── lib/                # API client, types, formatting, series helpers, i18n
-    └── package.json
-```
-
-## Quick Start (Windows)
-
-Tested on Windows 11 with Python 3.10 and Node.js 24. All commands below are **PowerShell**, run from the repository root unless stated otherwise.
-
-### Prerequisites
-
-- **Python 3.10+** (`python --version`)
-- **Node.js 20.9+** and npm (required by Next.js 16; `node --version`)
-- Git
-
-### 1. Configuration
-
-```powershell
-Copy-Item .env.example .env
-```
-
-The backend reads `.env` at the repository root. Every value is optional for a local run:
-
-| Variable | Purpose | Default |
-|---|---|---|
-| `DATABASE_URL` | SQLite file (relative to `backend/`) or a PostgreSQL URL (`postgres://…` / `postgresql://…` are accepted as-is) | `sqlite:///./data_core.db` |
-| `OPENAI_API_KEY` | Enables LLM rewording of explanations and drafts. Leave empty to run fully offline with deterministic text | empty |
-| `OPENAI_MODEL` | Model used when a key is set | `gpt-4o-mini` |
-| `ALLOWED_ORIGINS` | CORS origins for a deployed frontend. Empty = any `localhost` / `127.0.0.1` port | empty |
-| `OPENROUTER_API_KEY` | Web search with sources through OpenRouter (default model `perplexity/sonar`, change with `OPENROUTER_MODEL`); used first when set | empty |
-| `GEMINI_API_KEY` | Web search with sources through Google Gemini (Google Search grounding); used first when set. `GEMINI_MODEL` changes the model | empty |
-| `PERPLEXITY_API_KEY` | Activates the Veilleur agent (live web watch through Perplexity Sonar, with sources). Empty = no external search, and the product says so | empty |
-| `AGENTS_SCHEDULER` | Keeps the agents running around the clock (every 3 h by day, 8 h by night, Paris time) | `true` |
-| `BRAVE_SEARCH_API_KEY` | Enables real web search in supplier sourcing. Empty = internal data only, and the run says so | empty |
-| `AUTH_SECRET_KEY` | **Required** (V3 sign-in): signs access tokens. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. The API refuses to start without it | empty |
-| `AUTH_MODE` | `required` (sign-in, one space per company) or `legacy` (V2 demo: no sign-in, profile switcher). With `legacy`, also set `NEXT_PUBLIC_AUTH_MODE=legacy` in `frontend/.env.local` | `required` |
-| `SIGNUP_ENABLED` | Lets new companies create their space at `/signup` | `true` |
-| `FRONTEND_URL` | Frontend URL used in invitation links | `http://localhost:3000` |
-
-The frontend calls `http://localhost:8000` by default. To point it elsewhere, set `NEXT_PUBLIC_API_URL` in `frontend/.env.local` (template: [`frontend/.env.example`](frontend/.env.example); never committed); Next.js does not read the root `.env`. The value is compiled into the browser bundle when `npm run dev` starts, so **restart `npm run dev` after changing it**. The terminal prints `[AI Business OS] Browser API URL: …` at startup so you can check it.
-
-### 2. Backend: install, migrate, seed
-
-```powershell
+```bash
 cd backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m data.seed
-cd ..
-```
-
-Then open the app, create your company's space at `/signup`, and invite your colleagues from **Configuration → Équipe et accès**. To sign in to the seeded demo company instead, give its director a password: `.\.venv\Scripts\python.exe -m app.auth.cli --name "Camille Laurent" --email <email>`.
-
-Calling the virtual environment's `python.exe` directly avoids PowerShell's script execution policy for `Activate.ps1`. The seed is **idempotent**: it loads the V1 demo company, then the V2 deals and the V2.1 simulated data, and re-running it skips what already exists.
-
-### 3. Frontend: install
-
-```powershell
-cd frontend
-npm install
-cd ..
-```
-
-### 4. Run
-
-**Option A: launcher.** Double-click `start.bat`, or from PowerShell:
-
-```powershell
-.\start.ps1
-```
-
-On each run it first prepares what is missing (creates `.env` and its `AUTH_SECRET_KEY`, the virtual environment, `pip install` / `npm install` when the dependency files changed, `alembic upgrade head`), so steps 1 to 3 above are optional with the launcher. It then starts the backend and the frontend in their own windows and opens the browser once the frontend responds. If a port is already in use, it skips that server and says so. Closing the launcher window does not stop the servers; close their windows (or press Ctrl+C in them).
-
-**Option B: manual, two terminals.**
-
-```powershell
-# Terminal 1
-cd backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
-```
-
-```powershell
-# Terminal 2
-cd frontend
-npm run dev
-```
-
-| Service | URL |
-|---|---|
-| App | http://localhost:3000 |
-| API | http://localhost:8000 |
-| API docs (Swagger UI) | http://localhost:8000/docs |
-| Health check | http://localhost:8000/health |
-
-On first visit, the Command Center redirects to the onboarding wizard (`/onboarding`), which you can complete or skip. The profile menu in the top bar switches between the demo user profiles (director, sales, procurement…) to see role-based navigation and permissions.
-
-### Optional: temporary public demo
-
-`demo.bat` / `demo.ps1` expose the local backend and frontend through two anonymous Cloudflare quick tunnels (`*.trycloudflare.com`). It requires [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) and free ports 8000/3000. The URLs disappear when the windows are closed, and the app still runs on your machine. Only share them for short, supervised demos (see the access-control limitation below).
-
-To do the same by hand, in four terminals, in this order:
-
-```powershell
-# 1. Backend (local mode: ALLOWED_ORIGINS empty accepts localhost and https://*.trycloudflare.com)
-cd backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
-
-# 2. Backend tunnel: note the https://<random>.trycloudflare.com URL it prints
-cloudflared tunnel --url http://localhost:8000
-
-# 3. Frontend, started WITH that backend URL (restart it whenever the backend tunnel changes)
-cd frontend
-$env:NEXT_PUBLIC_API_URL = "<backend tunnel URL from step 2>"
-npm run dev
-
-# 4. Frontend tunnel: share the URL it prints
-cloudflared tunnel --url http://localhost:3000
-```
-
-Quick Tunnel URLs change on every restart and are never stored in the code or config. If the page shows `Load failed` (Safari) or `Failed to fetch` (Chrome), the frontend is almost always still pointing at an expired backend tunnel: check the `Browser API URL` line printed by `npm run dev` and restart it with the current URL.
-
-## Deploying on Render
-
-The repository runs as two Render web services from the same GitHub repository. Nothing is hard-coded: everything comes from environment variables.
-
-**Backend** (Python web service, root directory `backend`)
-
-| Setting | Value |
-|---|---|
-| Build command | `pip install -r requirements.txt` |
-| Start command | `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
-| `DATABASE_URL` | The Render PostgreSQL **internal** URL (recommended), or `sqlite:////var/data/data_core.db` with a persistent disk mounted on `/var/data`. Without one of them, data is lost at each deploy. |
-| `ALLOWED_ORIGINS` | The frontend URL, e.g. `https://<frontend>.onrender.com` (comma-separated if several). When set, only these origins are accepted: no `localhost`, no tunnels. |
-| `AUTH_SECRET_KEY` | **Required.** A long random secret signing the access tokens (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). |
-| `FRONTEND_URL` | The frontend URL, used in invitation links. |
-| `SIGNUP_ENABLED` | `false` to stop new companies from signing up on their own. |
-| `OPENAI_API_KEY`, `BRAVE_SEARCH_API_KEY` | Optional. |
-
-Load the demo data once, from the backend service's shell: `python -m data.seed` (idempotent).
-
-**Frontend** (Node web service, root directory `frontend`)
-
-| Setting | Value |
-|---|---|
-| Build command | `npm ci && npm run build` |
-| Start command | `npm run start -- -p $PORT` |
-| `NEXT_PUBLIC_API_URL` | The backend URL, e.g. `https://<backend>.onrender.com`. It is compiled into the build: change it, then redeploy. |
-
-The migrations and the full demo seed were validated on PostgreSQL as well as SQLite. Since V3, every page and API call requires a signed-in user and only sees that user's company (see [`brain/permissions.md`](brain/permissions.md)); the seeded demo company has no account until you give its director a password: `python -m app.auth.cli --name "Camille Laurent" --email <email>`.
-
-## Testing and quality checks
-
-```powershell
-# Backend: 406 tests at the time of writing
-cd backend
-.\.venv\Scripts\python.exe -m pytest -q
-cd ..
-
-# Frontend: lint and production build (includes type-checking)
-cd frontend
-npm run lint
+python -m pytest -q          # ~490 tests, dont tests/test_v4_trade.py pour la V4
+cd ../frontend
 npm run build
-cd ..
 ```
 
-The test suite runs on isolated test databases and does not modify `backend/data_core.db`. There is no frontend unit test runner yet: ESLint and the `next build` type check are the frontend quality gates.
+## Limites connues (V4)
 
-## Limitations and honesty
-
-**Direct connections (V3, step 2).** Today data comes in through file import (CSV, Excel, FEC), which works for every tool that can export. Direct connections (OAuth to a CRM or mailbox, API keys, open-banking aggregation, read-only database access) need credentials or an authorisation from the company or the provider; they are listed in the integration plan as what they are and never shown as connected. Nothing is sent by email by the product itself.
-
-This is an MVP. The following are deliberate, documented limits, not hidden gaps.
-
-### Simulated or demonstration data
-
-- **The demo dataset is fictitious.** V1/V2 entities and deals come from the seed scripts. V2.1 figures (salaries, bank balances, cash movements, candidates, some messages) are stored with basis or source `simulated` and shown with a red **Simulé** badge.
-- **Email sending is simulated.** An approved email is handed to a mock provider and labelled "envoi simulé". Nothing leaves the machine.
-- **Website audits** run on a bundled demo site when no site is configured or reachable. Those runs are marked *simulated*.
-
-### Integrations that are not connected
-
-- **Email, calendar and website "connectors" are mock providers.** The ingestion path into the Data Core is real, but there is no OAuth and no Gmail, Outlook, Google Calendar, LinkedIn, Facebook or advertising account behind it. The UI shows these channels as *Démonstration* or *Non configuré*.
-- **Functional mailboxes** (sales@, rfq@…) are a **classification of existing messages by displayed rules**, not real mailboxes. None is connected.
-- **No bank connection, accounting ledger, tax computation, e-signature or CMS.** Website changes are approved, then applied manually.
-- **Web sourcing** needs a Brave Search API key. Without it, runs are "partial" and use internal data only.
-
-### Functional limits
-
-- **Sign-in (V3).** Email + password accounts, a director invites colleagues by a single-use link (shown to the director to share: invitation emails are not sent yet). No single sign-on (Google / Microsoft), no password reset by email and no rate limiting on sign-in yet. `AUTH_MODE=legacy` brings back the V2 demo mode without sign-in.
-- **Several companies per database (V3).** Every ORM query of a signed-in request is filtered to the user's company (`app/core/tenant_scope.py`); PostgreSQL row-level security is not enabled as a second barrier yet.
-- **Marketing and campaign metrics** are mostly unavailable. There is no budget object and no link between inbound requests and a campaign, so ROI, cost per prospect and attribution are shown as "not available".
-- **Reply and follow-up detection** relies on thread keys and contacts. Mailbox classification relies on keywords and links, so some messages (newsletters, spam) are classified as needing a reply.
-- **No scheduler.** Follow-ups and observations are computed on read or on demand, and nothing is sent automatically.
-- **Placeholder modules**: CRM, HR domain module, marketing, supply chain, reports, workflows and automations (see [Product tour](#product-tour)).
-- **Interface language**: an FR/EN switch covers the interface chrome. Backend-generated content (explanations, drafts, labels) is French.
-- **Valuation, fees, costs and projections are estimates** shown as ranges with their basis, never official figures.
-
-## Documentation
-
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): V1 architecture, one section per layer.
-- [`brain/architecture.md`](brain/architecture.md): V2 / V2.1 architecture and how new data feeds V1 intelligence.
-- [`brain/decisions.md`](brain/decisions.md): the decision log, including rejected alternatives.
-- Topic notes:
-  - business model and transactions: [`brain/business_object_model.md`](brain/business_object_model.md), [`brain/transactional_model.md`](brain/transactional_model.md);
-  - communications and permissions: [`brain/communications.md`](brain/communications.md), [`brain/permissions.md`](brain/permissions.md);
-  - people and finance: [`brain/people.md`](brain/people.md), [`brain/director_finance.md`](brain/director_finance.md);
-  - compliance, sourcing and website: [`brain/compliance.md`](brain/compliance.md), [`brain/sourcing.md`](brain/sourcing.md), [`brain/website_intelligence.md`](brain/website_intelligence.md);
-  - design and navigation: [`brain/design.md`](brain/design.md), [`brain/navigation_v2.md`](brain/navigation_v2.md).
+- Les montants des documents sont **HT** ; la TVA est calculée au taux de 20 % en comptabilité. Les taux par ligne (5,5 %, 10 %, autoliquidation BTP) viendront ensuite.
+- Les e-mails aux fournisseurs et clients sont **préparés, jamais envoyés seuls** : ils partent après validation, depuis la messagerie de l'entreprise.
+- La réponse d'un fournisseur se saisit sur la demande de prix (la lecture automatique des réponses reçues par e-mail est une étape suivante).
+- La recherche web d'alternatives et la lecture « IA » des demandes nécessitent une clé OpenRouter.
+- L'accès libre crée un espace par visiteur (cookie de 30 jours) : pratique pour présenter, à refermer avant les vrais clients.

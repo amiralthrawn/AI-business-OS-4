@@ -53,6 +53,13 @@ def run_cycle() -> None:
                     service.run_veilleur(db, company)
                 if service.is_due(db, company.id, "directeur", 1):
                     directeur.run_directeur(db, company)
+                # V4 purchasing agent: follow-ups on unanswered price requests
+                # and customer quotes, alternatives after 2 follow-ups (drafts only).
+                from app.core.events.tenant import TenantEventBus
+                from app.event_bus import event_bus
+                from app.trade.service import run_follow_ups
+
+                run_follow_ups(db, TenantEventBus(event_bus, company.id), company)
             except Exception:  # one company's failure must never stop the others
                 db.rollback()
                 log.exception("agent cycle failed for %s", company_id)

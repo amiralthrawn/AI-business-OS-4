@@ -17,6 +17,7 @@ import SectionLabel from "@/components/objects/SectionLabel";
 import SourcingPanel from "@/components/objects/SourcingPanel";
 import Badge from "@/components/ui/Badge";
 import Card from "@/components/ui/Card";
+import { ApplyBestOffers, PurchaseAgentPanel, SupplierAnswerForm } from "@/components/v4/TradePanels";
 import { getDocument, getMe, getObjectContext, getSourcing } from "@/lib/api";
 import { can, fmtDate, fmtMoney, statusTone } from "@/lib/objects";
 import type { DocumentDetail, DocumentKind } from "@/lib/types";
@@ -36,6 +37,8 @@ const WRITE_PERMISSION: Record<DocumentKind, string> = {
   supplier_invoice: "write:finance",
   customer_credit_note: "write:sales",
   supplier_credit_note: "write:procurement",
+  customer_return: "write:sales",
+  supplier_return: "write:procurement",
 };
 
 const DATE_LABELS: Partial<Record<DocumentKind, string>> = {
@@ -173,7 +176,15 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
         </section>
       )}
 
+      {doc.kind === "customer_quote" && doc.status === "draft" && canEdit && <ApplyBestOffers quoteId={doc.id} />}
+
       <DocumentLines doc={doc} canEdit={canEdit} />
+
+      {/* V4 -- agent achats */}
+      {doc.kind === "purchase_request" && <PurchaseAgentPanel prId={doc.id} canAct={can(me?.permissions, "write:procurement")} />}
+      {doc.kind === "supplier_quote" && (doc.status === "requested" || doc.status === "received") && can(me?.permissions, "write:procurement") && (
+        <SupplierAnswerForm rfqId={doc.id} lines={doc.lines} prId={doc.chain.find((d) => d.kind === "purchase_request")?.id ?? null} />
+      )}
 
       {/* V2.2 -- paiements, livraisons, avoirs (brain/billing.md) */}
       {doc.settlement && <SettlementPanel settlement={doc.settlement} docId={doc.id} canWrite={can(me?.permissions, "write:finance")} />}

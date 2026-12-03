@@ -128,6 +128,53 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)) -> SessionRead
     return _session_for(director, db)
 
 
+@router.post("/guest", response_model=SessionRead, status_code=201)
+def guest(db: Session = Depends(get_db)) -> SessionRead:
+    """V4 open access: a new company and its director account, with no email
+    or password to type -- the visitor lands straight in the configuration
+    phase. Each visitor gets their own isolated company."""
+
+    settings = get_settings()
+    if not settings.open_access:
+        raise HTTPException(status_code=403, detail=tx("L'accès libre est fermé : connectez-vous.", "Open access is closed: please sign in."))
+    import secrets
+
+    from app.config import GUEST_EMAIL_DOMAIN
+
+    company = Company(name="Mon entreprise")
+    db.add(company)
+    db.flush()
+    db.add(BusinessContext(company_id=company.id))
+    director = UserProfile(
+        company_id=company.id,
+        name="Dirigeant",
+        email=f"invite-{secrets.token_hex(6)}{GUEST_EMAIL_DOMAIN}",
+        role=Role.DIRECTOR,
+        access_grants=[],
+        access_revokes=[],
+        password_hash=hash_password(secrets.token_urlsafe(24)),
+    )
+    db.add(director)
+    db.flush()
+    director.last_login_at = datetime.now(timezone.utc)
+    db.commit()
+    return SessionRead(
+        access_token=create_access_token(director.id, company.id, ttl_hours=24 * settings.guest_session_days),
+        profile_id=director.id,
+        company_id=company.id,
+        name=director.name,
+        role=director.role,
+    )
+
+
+@router.get("/mode")
+def mode() -> dict:
+    """What the sign-in pages should offer."""
+
+    settings = get_settings()
+    return {"open_access": settings.open_access, "signup_enabled": settings.signup_enabled}
+
+
 @router.post("/login", response_model=SessionRead)
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> SessionRead:
     email = normalize_email(payload.email)

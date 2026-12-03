@@ -142,6 +142,8 @@ export const VALUES = {
     supplier_invoice: ["Facture fournisseur", "Supplier invoice"],
     customer_credit_note: ["Avoir", "Credit note"],
     supplier_credit_note: ["Avoir fournisseur", "Supplier credit note"],
+    customer_return: ["Retour client", "Customer return"],
+    supplier_return: ["Retour fournisseur", "Supplier return"],
   },
   objectType: {
     commercial_document: ["Document", "Document"],

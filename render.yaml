@@ -31,6 +31,8 @@ services:
         value: enzo.lusapro@gmail.com,enzo92k@gmail.com
       - key: SIGNUP_ENABLED
         value: "false"
+      - key: OPEN_ACCESS  # V4: anyone can enter without an account and lands in the configuration ("false" to close)
+        value: "true"
       - key: AGENTS_SCHEDULER
         value: "true"
       - key: ALLOWED_ORIGINS
@@ -70,3 +72,5 @@ services:
         value: 22.12.0
       - key: NEXT_PUBLIC_API_URL
         sync: false  # the API address, e.g. https://aibos3-api.onrender.com
+      - key: NEXT_PUBLIC_OPEN_ACCESS  # must match OPEN_ACCESS on the API
+        value: "true"

@@ -81,7 +81,7 @@ import type {
   ValueBasis,
 } from "@/lib/types";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 // V3 sign-in (brain/permissions.md): every call carries the signed-in
 // user's access token as `Authorization: Bearer ...`. The token lives in the
@@ -116,10 +116,12 @@ export function setSelectedProfile(id: string | null) {
 }
 
 /** Stores (or clears, with null) the signed-in session's access token. */
-export function setSessionToken(token: string | null) {
+export const OPEN_ACCESS = process.env.NEXT_PUBLIC_OPEN_ACCESS !== "false";
+
+export function setSessionToken(token: string | null, maxAgeSeconds = 12 * 3600) {
   const secure = typeof location !== "undefined" && location.protocol === "https:" ? "; secure" : "";
   document.cookie = token
-    ? `${SESSION_COOKIE}=${encodeURIComponent(token)}; path=/; max-age=${12 * 3600}; samesite=lax${secure}`
+    ? `${SESSION_COOKIE}=${encodeURIComponent(token)}; path=/; max-age=${maxAgeSeconds}; samesite=lax${secure}`
     : `${SESSION_COOKIE}=; path=/; max-age=0`;
 }
 
@@ -127,7 +129,7 @@ export function setServerCookieResolver(resolver: CookieResolver) {
   if (typeof window === "undefined") resolveCookie = resolver;
 }
 
-async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const token = await resolveCookie(SESSION_COOKIE);
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -139,7 +141,7 @@ async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> 
   // An expired or revoked session in the browser: back to the sign-in page.
   if (res.status === 401 && AUTH_REQUIRED && typeof window !== "undefined" && !url.includes("/auth/")) {
     setSessionToken(null);
-    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+    window.location.assign(`${OPEN_ACCESS ? "/start" : "/login"}?next=${encodeURIComponent(window.location.pathname)}`);
   }
   return res;
 }
