@@ -59,14 +59,15 @@ class Settings(BaseSettings):
     auth_secret_key: str | None = None
     access_token_ttl_hours: int = 12
     invite_ttl_days: int = 7
-    # Whether anyone can create a new company from the sign-up page. Closed by
-    # default: access is reserved to the accounts listed below.
-    signup_enabled: bool = False
+    # Whether anyone can create a new company from the sign-up page (V4: open
+    # again, 2026-12-03). SIGNUP_ENABLED=false closes it.
+    signup_enabled: bool = True
     # Comma-separated emails allowed to sign in (env ALLOWED_LOGIN_EMAILS).
     # Any other account is refused at sign-in, sign-up and invitation, and its
-    # existing sessions stop working on their next request. "*" lets every
-    # account in; an empty value lets nobody in.
-    allowed_login_emails: str = "enzo.lusapro@gmail.com,enzo92k@gmail.com"
+    # existing sessions stop working on their next request. "*" (default since
+    # V4) lets every account in; an empty value lets nobody in. To reserve the
+    # app again: "enzo.lusapro@gmail.com,enzo92k@gmail.com".
+    allowed_login_emails: str = "*"
     # V4 open access: anyone opening the app gets their own fresh company
     # (no email, no password) and lands in the configuration phase
     # (POST /auth/guest). Turn off with OPEN_ACCESS=false once accounts are back.

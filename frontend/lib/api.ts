@@ -408,6 +408,10 @@ export async function deleteCustomRole(id: string): Promise<void> {
 // V3 -- sign-up, sign-in, invitations (public routes)
 export const signup = (payload: { company_name: string; name: string; email: string; password: string }) =>
   sendJSON<SessionRead>("POST", "/auth/signup", payload, "Création du compte impossible");
+// V4: turns the open-access space in use into a real account (keeps everything).
+export const claimAccount = (payload: { company_name: string; name: string; email: string; password: string }) =>
+  sendJSON<SessionRead>("POST", "/auth/claim", payload, "Création du compte impossible");
+export const GUEST_EMAIL_DOMAIN = "@acces-libre.invalid";
 export const login = (payload: { email: string; password: string }) => sendJSON<SessionRead>("POST", "/auth/login", payload, "Connexion impossible");
 export const getInvitation = (token: string) => getJSON<InvitationRead>(`/auth/invitations/${encodeURIComponent(token)}`, "Invitation invalide ou expirée");
 export const acceptInvitation = (token: string, payload: { password: string; name?: string }) =>

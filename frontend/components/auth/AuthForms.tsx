@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
-import { acceptInvitation, login, setSessionToken, signup } from "@/lib/api";
+import { GUEST_EMAIL_DOMAIN, acceptInvitation, claimAccount, getCompany, getMe, login, setSessionToken, signup } from "@/lib/api";
 import type { InvitationRead, SessionRead } from "@/lib/types";
 
 // V3 sign-in screens (brain/permissions.md). Full-screen like Onboarding: no
@@ -100,6 +100,68 @@ export function LoginForm() {
           Se connecter
         </Button>
       </form>
+      <p className="mt-6 text-center text-[13px] text-text-soft">
+        Pas encore de compte ?{" "}
+        <Link href="/signup" className="font-semibold text-accent-strong hover:underline">
+          Créer un compte
+        </Link>
+      </p>
+    </AuthShell>
+  );
+}
+
+// Sign-up page: a visitor already working in an open-access space turns it
+// into their account (nothing is lost); anyone else creates a new space.
+export function SignupGate() {
+  const [state, setState] = useState<"loading" | "guest" | "new">("loading");
+  const [company, setCompany] = useState("");
+  useEffect(() => {
+    // Without a session there is no open-access space to keep (and asking
+    // for the profile would bounce the visitor back to /start).
+    if (!document.cookie.split("; ").some((c) => c.startsWith("aibos_session=") && c.length > "aibos_session=".length)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState("new");
+      return;
+    }
+    getMe()
+      .then(async (me) => {
+        if (me.profile?.email?.endsWith(GUEST_EMAIL_DOMAIN)) {
+          const c = await getCompany().catch(() => null);
+          setCompany(c?.name && c.name !== "Mon entreprise" ? c.name : "");
+          setState("guest");
+        } else setState("new");
+      })
+      .catch(() => setState("new"));
+  }, []);
+  if (state === "loading") return null;
+  return state === "guest" ? <ClaimForm initialCompany={company} /> : <SignupForm />;
+}
+
+function ClaimForm({ initialCompany }: { initialCompany: string }) {
+  const [companyName, setCompanyName] = useState(initialCompany);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const { busy, error, submit } = useSubmit(() => claimAccount({ company_name: companyName.trim(), name: name.trim(), email, password }), () => "/");
+
+  return (
+    <AuthShell eyebrow="Votre compte" title="Gardez votre espace" subtitle="Tout ce que vous avez déjà configuré et chargé est conservé. Vous pourrez vous reconnecter depuis n'importe quel appareil.">
+      <form onSubmit={submit}>
+        <Field label="Nom de l'entreprise" value={companyName} onChange={setCompanyName} autoComplete="organization" />
+        <Field label="Votre nom" value={name} onChange={setName} autoComplete="name" />
+        <Field label="Adresse e-mail professionnelle" type="email" value={email} onChange={setEmail} autoComplete="email" />
+        <Field label="Mot de passe" type="password" value={password} onChange={setPassword} autoComplete="new-password" hint="10 caractères minimum." />
+        {error && <p className="mb-4 text-[13px] text-danger">{error}</p>}
+        <Button type="submit" loading={busy} disabled={!name.trim() || !email || password.length < 10} className="w-full">
+          Créer mon compte
+        </Button>
+      </form>
+      <p className="mt-6 text-center text-[13px] text-text-soft">
+        Déjà un compte ?{" "}
+        <Link href="/login" className="font-semibold text-accent-strong hover:underline">
+          Se connecter
+        </Link>
+      </p>
     </AuthShell>
   );
 }
