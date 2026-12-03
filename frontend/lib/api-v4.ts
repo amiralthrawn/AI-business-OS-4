@@ -32,7 +32,7 @@ export async function downloadFile(path: string, filename: string) {
 export type FlowStep = { kind: string; label: string; open: number; total: number; amount?: number };
 export type Overview = {
   kpis: {
-    sales_month: number; sales_12m: number; purchases_12m: number; open_quotes_amount: number; receivables_ttc: number; payables_ttc: number;
+    sales_30d: number; sales_12m: number; purchases_12m: number; open_quotes_amount: number; receivables_ttc: number; payables_ttc: number;
     vat_due: number; stock_value: number; products: number; products_online: number; incomplete_products: number; late_follow_ups: number;
     pending_price_requests: number; customers: number; suppliers: number;
   };

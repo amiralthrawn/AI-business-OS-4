@@ -291,14 +291,16 @@ def _heuristic_items(text: str) -> list[dict]:
     for chunk in chunks:
         m = _QTY_RE.match(chunk)
         if m and m.group(2).strip():
-            items.append({"quantity": float(m.group(1).replace(",", ".")), "query": m.group(2).strip()})
+            items.append({"quantity": float(m.group(1).replace(",", ".")), "query": m.group(2).strip(), "explicit": True})
             continue
         m = _QTY_SUFFIX_RE.match(chunk)
         if m:
-            items.append({"quantity": float(m.group(2).replace(",", ".")), "query": m.group(1).strip()})
+            items.append({"quantity": float(m.group(2).replace(",", ".")), "query": m.group(1).strip(), "explicit": True})
             continue
-        if _tokens(chunk):
-            items.append({"quantity": 1.0, "query": chunk})
+        if _tokens(chunk) and not chunk.rstrip().endswith(":"):
+            # No quantity: kept only if it names a product or a brand (greetings,
+            # delivery notes and signatures are dropped in analyze_request).
+            items.append({"quantity": 1.0, "query": chunk, "explicit": False})
     return items
 
 
@@ -348,14 +350,16 @@ def analyze_request(session: Session, company_id: uuid.UUID, text: str, *, use_l
     for item in items:
         matches = match_products(session, company_id, item["query"])
         brand = detect_brand(session, company_id, item["query"])
+        if item.get("explicit") is False and not matches and not brand:
+            continue
         product = matches[0][0] if matches else None
         if product is not None and not brand:
             brand = product.brand
         cost = best_cost(session, product) if product else Cost(None, "unknown", None, None, None, True, "Produit absent de la base")
         margin = margin_for(product)
         suggested = price_at_margin(cost.unit_cost, margin)
-        if product is not None and product.sale_price and suggested is None:
-            suggested = product.sale_price
+        if product is not None and product.sale_price and (suggested is None or (cost.unit_cost is not None and (product.sale_price - cost.unit_cost) / product.sale_price >= margin)):
+            suggested = product.sale_price  # the catalog price, when it keeps at least the target margin
         stock = stock_of(session, product.id) if product else {"physical": 0.0, "supplier": 0.0, "potential": 0.0, "suppliers": []}
         distributors = distributors_for(session, company_id, brand)
         reasons = []

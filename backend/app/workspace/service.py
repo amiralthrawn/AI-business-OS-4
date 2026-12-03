@@ -301,7 +301,6 @@ def fec_csv(session: Session, company: Company) -> str:
 
 def overview(session: Session, company_id) -> dict:
     now = _now()
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     docs = session.query(CommercialDocument).filter_by(company_id=company_id).all()
     count = lambda kind, statuses=None: sum(1 for d in docs if d.kind == kind and (statuses is None or d.status in statuses))  # noqa: E731
     total = lambda kind, statuses, since=None: round(sum(doc_total(d) or 0 for d in docs if d.kind == kind and d.status in statuses and (since is None or _aware(d.issued_at or d.created_at) >= since)), 2)  # noqa: E731
@@ -328,7 +327,7 @@ def overview(session: Session, company_id) -> dict:
     ]  # fmt: skip
     return {
         "kpis": {
-            "sales_month": total(K.CUSTOMER_INVOICE, INVOICE_BOOKED[K.CUSTOMER_INVOICE], month_start),
+            "sales_30d": total(K.CUSTOMER_INVOICE, INVOICE_BOOKED[K.CUSTOMER_INVOICE], now - timedelta(days=30)),
             "sales_12m": total(K.CUSTOMER_INVOICE, INVOICE_BOOKED[K.CUSTOMER_INVOICE], now - timedelta(days=365)),
             "purchases_12m": total(K.SUPPLIER_INVOICE, INVOICE_BOOKED[K.SUPPLIER_INVOICE], now - timedelta(days=365)),
             "open_quotes_amount": total(K.CUSTOMER_QUOTE, {"draft", "sent"}),

@@ -46,7 +46,8 @@ def test_quote_assistant_reads_request(db_session, demo):
     assert [i["quantity"] for i in items] == [20, 5, 3]
     assert items[0]["product"]["sku"] == "FIX-0001"
     assert items[1]["product"]["sku"] == "SER-0001"
-    assert items[0]["suggested_price"] == round(items[0]["unit_cost"] / (1 - items[0]["margin"]), 2)
+    assert items[0]["suggested_price"] == 13.90  # catalog price keeps the target margin
+    assert items[1]["suggested_price"] >= round(items[1]["unit_cost"] / (1 - items[1]["margin"]), 2) - 0.01
     assert items[2]["needs_price_request"] is True  # no known cost
     assert {d["name"] for d in items[1]["distributors"]} == {"Quincaillerie Pro Ouest", "Sécuri-Distribution Lyon"}
 
@@ -162,3 +163,10 @@ def test_open_access_gives_each_visitor_their_own_company(session_factory, monke
         monkeypatch.setattr(get_settings(), "open_access", False)
         assert client.post("/auth/guest").status_code == 403
         assert client.get("/users/me", headers=h).status_code == 401
+
+
+def test_quote_assistant_ignores_greetings_and_keeps_catalog_price(db_session, demo):
+    text = "Bonjour, pouvez-vous me chiffrer :\n- 30 boîtes de chevilles Fisher DuoPower 8x40\nLivraison sur chantier à Nanterre. Merci !"
+    items = trade.analyze_request(db_session, demo.id, text, use_llm=False)["items"]
+    assert len(items) == 1
+    assert items[0]["suggested_price"] == 13.90

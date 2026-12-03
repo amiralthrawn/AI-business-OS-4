@@ -6,7 +6,9 @@ import PriorityCard from "@/components/intelligence/PriorityCard";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import { TRANSACTION_STATUS_LABEL, TRANSACTION_TYPE_LABEL, formatEUR } from "@/lib/labels";
-import { getObjectContext, getSupplier, getSupplierAccount, listDocuments } from "@/lib/api";
+import { SupplierTradePanel } from "@/components/v4/SheetPanels";
+import { can } from "@/lib/objects";
+import { getMe, getObjectContext, getSupplier, getSupplierAccount, listDocuments } from "@/lib/api";
 import AccountPanel from "@/components/billing/AccountPanel";
 import DocumentList from "@/components/objects/DocumentList";
 import ObjectActions from "@/components/objects/ObjectActions";
@@ -42,6 +44,8 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
       </div>
 
       <ObjectActions objectType="supplier" objectId={supplier.id} actions={context.actions} />
+
+      <SupplierTradePanel supplierId={supplier.id} canEdit={can((await getMe().catch(() => null))?.permissions, "write:procurement")} />
 
       {account && account.statement.length > 0 && <AccountPanel account={account} />}
 

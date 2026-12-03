@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import PriorityCard from "@/components/intelligence/PriorityCard";
+import { ProductSheetPanel } from "@/components/v4/SheetPanels";
 import BasisBadge from "@/components/objects/BasisBadge";
 import BenchmarkPanel from "@/components/objects/BenchmarkPanel";
 import ObjectActions from "@/components/objects/ObjectActions";
@@ -61,6 +62,8 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
       </div>
 
       <ObjectActions objectType="product" objectId={id} actions={context.actions} />
+
+      <ProductSheetPanel productId={id} canEdit={can(me?.permissions, "write:catalog")} />
 
       <section>
         <SectionLabel>Fournisseurs et conditions</SectionLabel>
