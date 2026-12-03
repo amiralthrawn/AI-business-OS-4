@@ -26,7 +26,7 @@ from app.core.entities.people import Candidate, Employee, EmployeeCostItem, Skil
 from app.core.entities.opportunity import Opportunity, OpportunityStatus
 from app.core.entities.product import Product
 from app.core.entities.risk import Risk, RiskSeverity, RiskStatus
-from app.core.entities.supplier import Supplier
+from app.core.entities.supplier import Supplier, SupplierBrand
 from app.core.entities.task import Task, TaskStatus
 from app.core.entities.treasury import BankAccount, CashMovement, Shareholder
 from app.core.entities.transaction import Transaction, TransactionStatus, TransactionType
@@ -39,6 +39,7 @@ __all__ = [
     "Company",
     "Contact",
     "Supplier",
+    "SupplierBrand",
     "Customer",
     "Product",
     "Transaction",

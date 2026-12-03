@@ -429,6 +429,9 @@ def _advance_after_derivation(session: Session, event_bus: EventBus, source: Com
                     moves += [(parent, s) for s in _PR_PATH_TO_ORDERED]
         elif source.kind == K.PURCHASE_REQUEST:
             moves += [(source, s) for s in _PR_PATH_TO_ORDERED]
+    if target_kind in {K.CUSTOMER_CREDIT_NOTE, K.SUPPLIER_CREDIT_NOTE} and source.kind in {K.CUSTOMER_RETURN, K.SUPPLIER_RETURN}:
+        # V4: the credit note is what closes a return.
+        moves.append((source, "closed"))
     for doc, status in moves:
         if status in allowed_transitions(doc.kind, doc.status):
             change_status(session, event_bus, doc, status)

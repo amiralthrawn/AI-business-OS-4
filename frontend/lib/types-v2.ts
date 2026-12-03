@@ -152,7 +152,9 @@ export type DocumentKind =
   | "reception"
   | "supplier_invoice"
   | "customer_credit_note"
-  | "supplier_credit_note";
+  | "supplier_credit_note"
+  | "customer_return"
+  | "supplier_return";
 
 export interface DocumentParty {
   type: "customer" | "supplier";

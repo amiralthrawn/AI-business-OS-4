@@ -252,6 +252,55 @@ KINDS: dict[DocumentKind, KindSpec] = {
         },
         terminal=frozenset({"rejected", "applied", "cancelled"}),
     ),
+    K.CUSTOMER_RETURN: KindSpec(
+        prefix="RET",
+        label="Retour client",
+        domain="sales",
+        party="customer",
+        initial_status="requested",
+        # V4 (RMA): the customer asks, we authorize (or refuse), the goods come
+        # back, are inspected, then the return is closed -- usually by a
+        # credit note derived from it (refund or deduction).
+        transitions={
+            "requested": ("authorized", "refused"),
+            "authorized": ("received", "cancelled"),
+            "received": ("inspected",),
+            "inspected": ("closed",),
+        },
+        status_labels={
+            "requested": "Demandé par le client",
+            "authorized": "Retour accordé",
+            "refused": "Refusé",
+            "received": "Marchandise reçue",
+            "inspected": "Contrôlé",
+            "closed": "Clôturé",
+            "cancelled": "Annulé",
+        },
+        terminal=frozenset({"refused", "closed", "cancelled"}),
+    ),
+    K.SUPPLIER_RETURN: KindSpec(
+        prefix="RETF",
+        label="Retour fournisseur",
+        domain="procurement",
+        party="supplier",
+        initial_status="draft",
+        transitions={
+            "draft": ("requested", "cancelled"),
+            "requested": ("accepted", "refused"),
+            "accepted": ("shipped",),
+            "shipped": ("closed",),
+        },
+        status_labels={
+            "draft": "Préparé",
+            "requested": "Accord de retour demandé",
+            "accepted": "Accepté par le fournisseur",
+            "refused": "Refusé par le fournisseur",
+            "shipped": "Renvoyé",
+            "closed": "Clôturé",
+            "cancelled": "Annulé",
+        },
+        terminal=frozenset({"refused", "closed", "cancelled"}),
+    ),
 }
 
 # Statuses only the system may set, because they follow a recorded fact:
@@ -277,12 +326,14 @@ DERIVATIONS: dict[DocumentKind, tuple[DocumentKind, ...]] = {
     K.CUSTOMER_REQUEST: (K.CUSTOMER_QUOTE, K.PURCHASE_REQUEST),
     K.CUSTOMER_QUOTE: (K.CUSTOMER_ORDER,),
     K.CUSTOMER_ORDER: (K.CUSTOMER_DELIVERY, K.CUSTOMER_INVOICE, K.PURCHASE_REQUEST, K.CUSTOMER_CREDIT_NOTE),
-    K.CUSTOMER_DELIVERY: (K.CUSTOMER_CREDIT_NOTE,),
-    K.CUSTOMER_INVOICE: (K.CUSTOMER_CREDIT_NOTE,),
+    K.CUSTOMER_DELIVERY: (K.CUSTOMER_RETURN, K.CUSTOMER_CREDIT_NOTE),
+    K.CUSTOMER_INVOICE: (K.CUSTOMER_RETURN, K.CUSTOMER_CREDIT_NOTE),
+    K.CUSTOMER_RETURN: (K.CUSTOMER_CREDIT_NOTE,),
     K.PURCHASE_REQUEST: (K.SUPPLIER_QUOTE, K.PURCHASE_ORDER),
     K.SUPPLIER_QUOTE: (K.PURCHASE_ORDER,),
     K.PURCHASE_ORDER: (K.RECEPTION, K.SUPPLIER_INVOICE, K.SUPPLIER_CREDIT_NOTE),
-    K.RECEPTION: (K.SUPPLIER_CREDIT_NOTE,),
+    K.RECEPTION: (K.SUPPLIER_RETURN, K.SUPPLIER_CREDIT_NOTE),
+    K.SUPPLIER_RETURN: (K.SUPPLIER_CREDIT_NOTE,),
     K.SUPPLIER_INVOICE: (K.SUPPLIER_CREDIT_NOTE,),
 }
 
@@ -304,6 +355,8 @@ KIND_WRITE_PERMISSION: dict[DocumentKind, str] = {
     # and refunding are Finance's (app.billing checks write:finance).
     K.CUSTOMER_CREDIT_NOTE: "write:sales",
     K.SUPPLIER_CREDIT_NOTE: "write:procurement",
+    K.CUSTOMER_RETURN: "write:sales",
+    K.SUPPLIER_RETURN: "write:procurement",
 }
 
 PREFIX_TO_KIND: dict[str, DocumentKind] = {spec.prefix: kind for kind, spec in KINDS.items()}
@@ -339,6 +392,8 @@ KIND_LABELS_EN: dict[DocumentKind, str] = {
     K.SUPPLIER_INVOICE: "Supplier invoice",
     K.CUSTOMER_CREDIT_NOTE: "Customer credit note",
     K.SUPPLIER_CREDIT_NOTE: "Supplier credit note",
+    K.CUSTOMER_RETURN: "Customer return",
+    K.SUPPLIER_RETURN: "Supplier return",
 }
 STATUS_LABELS_EN: dict[DocumentKind, dict[str, str]] = {
     K.CUSTOMER_REQUEST: {"new": "New", "qualifying": "Qualifying", "quoting": "Quoting", "negotiating": "Negotiating", "won": "Won", "lost": "Lost"},
@@ -365,6 +420,14 @@ STATUS_LABELS_EN: dict[DocumentKind, dict[str, str]] = {
     K.SUPPLIER_CREDIT_NOTE: {
         "requested": "Claim sent — credit note requested", "confirmed": "Credit note confirmed by the supplier",
         "rejected": "Rejected by the supplier", "applied": "Applied", "cancelled": "Cancelled",
+    },
+    K.CUSTOMER_RETURN: {
+        "requested": "Requested by the customer", "authorized": "Return authorized", "refused": "Refused",
+        "received": "Goods received", "inspected": "Inspected", "closed": "Closed", "cancelled": "Cancelled",
+    },
+    K.SUPPLIER_RETURN: {
+        "draft": "Prepared", "requested": "Return authorization requested", "accepted": "Accepted by the supplier",
+        "refused": "Refused by the supplier", "shipped": "Shipped back", "closed": "Closed", "cancelled": "Cancelled",
     },
 }  # fmt: skip
 

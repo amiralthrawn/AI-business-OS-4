@@ -36,6 +36,8 @@ const WRITE_PERMISSION: Record<DocumentKind, string> = {
   supplier_invoice: "write:finance",
   customer_credit_note: "write:sales",
   supplier_credit_note: "write:procurement",
+  customer_return: "write:sales",
+  supplier_return: "write:procurement",
 };
 
 const DATE_LABELS: Partial<Record<DocumentKind, string>> = {

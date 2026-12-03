@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Enum, Float, ForeignKey, String, Text, Uuid
+from sqlalchemy import JSON, Boolean, Enum, Float, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.entities.base import Base, IdMixin, TimestampMixin, ValueBasis
@@ -29,6 +29,17 @@ class Product(Base, IdMixin, TimestampMixin):
     # List sale price, and where it comes from (a price list is DECLARED).
     sale_price: Mapped[float | None] = mapped_column(Float)
     sale_price_basis: Mapped[ValueBasis] = mapped_column(Enum(ValueBasis), nullable=False, default=ValueBasis.DECLARED)
+
+    # V4 "fiche produit complète": the description and the manufacturer's
+    # reference (MPN) / EAN are UNIVERSAL -- the same for every supplier --
+    # while each supplier's own reference lives on ProductSupplier.
+    manufacturer_reference: Mapped[str | None] = mapped_column(String(120), index=True)
+    ean: Mapped[str | None] = mapped_column(String(32))
+    specs: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # Target gross margin used by the quote assistant (0.30 = 30 %).
+    target_margin: Mapped[float | None] = mapped_column(Float)
+    # Shown on the company's online shop (app.trade.shop).
+    published_online: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
 
     company: Mapped["Company"] = relationship(back_populates="products")
     supplier: Mapped["Supplier | None"] = relationship(back_populates="products")

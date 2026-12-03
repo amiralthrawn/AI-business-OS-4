@@ -68,14 +68,14 @@ def _secret() -> str:
     return secret
 
 
-def create_access_token(profile_id: uuid.UUID, company_id: uuid.UUID) -> str:
+def create_access_token(profile_id: uuid.UUID, company_id: uuid.UUID, ttl_hours: int | None = None) -> str:
     now = datetime.now(timezone.utc)
     claims = {
         "sub": str(profile_id),
         "cid": str(company_id),
         "typ": "access",
         "iat": now,
-        "exp": now + timedelta(hours=get_settings().access_token_ttl_hours),
+        "exp": now + timedelta(hours=ttl_hours or get_settings().access_token_ttl_hours),
     }
     return jwt.encode(claims, _secret(), algorithm="HS256")
 

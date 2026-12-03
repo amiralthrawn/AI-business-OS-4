@@ -9,6 +9,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 ENV_FILE = REPO_ROOT / ".env"
 
 
+GUEST_EMAIL_DOMAIN = "@acces-libre.invalid"  # V4 open access accounts (never a real mailbox)
+
+
 class Settings(BaseSettings):
     database_url: str = "sqlite:///./data_core.db"
     openai_api_key: str | None = None
@@ -64,6 +67,11 @@ class Settings(BaseSettings):
     # existing sessions stop working on their next request. "*" lets every
     # account in; an empty value lets nobody in.
     allowed_login_emails: str = "enzo.lusapro@gmail.com,enzo92k@gmail.com"
+    # V4 open access: anyone opening the app gets their own fresh company
+    # (no email, no password) and lands in the configuration phase
+    # (POST /auth/guest). Turn off with OPEN_ACCESS=false once accounts are back.
+    open_access: bool = True
+    guest_session_days: int = 30
     # Where invitation links point (the frontend).
     frontend_url: str = "http://localhost:3000"
 
@@ -86,6 +94,8 @@ class Settings(BaseSettings):
         """Whether `email` may sign in (see `allowed_login_emails`)."""
 
         allowed = {item.strip().lower() for item in self.allowed_login_emails.split(",") if item.strip()}
+        if self.open_access and email and email.strip().lower().endswith(GUEST_EMAIL_DOMAIN):
+            return True
         if "*" in allowed:
             return True
         return bool(email) and email.strip().lower() in allowed

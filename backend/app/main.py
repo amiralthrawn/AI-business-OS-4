@@ -43,6 +43,8 @@ from app.website.router import router as website_router
 from app.browser.router import router as browser_router
 from app.connectors.oauth_router import public_router as oauth_public_router, router as oauth_router
 from app.billing.router import router as billing_router
+from app.trade.router import public_router as shop_public_router, router as trade_router
+from app.workspace.router import router as workspace_router
 
 _settings = get_settings()
 if _settings.auth_mode != "legacy" and not _settings.auth_secret_key:
@@ -148,6 +150,9 @@ app.include_router(browser_router, dependencies=SIGNED_IN)
 app.include_router(oauth_router, dependencies=SIGNED_IN)
 app.include_router(oauth_public_router)
 app.include_router(billing_router, dependencies=SIGNED_IN)
+app.include_router(trade_router, dependencies=SIGNED_IN)
+app.include_router(workspace_router, dependencies=SIGNED_IN)
+app.include_router(shop_public_router)
 
 
 @app.get("/health")
